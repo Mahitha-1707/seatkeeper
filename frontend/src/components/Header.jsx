@@ -14,7 +14,7 @@ export default function Header() {
     <header className="site-header">
       <div className="container header-row">
         <Link to={user ? '/events' : '/login'} className="brand">
-          <img src="/favicon.svg" alt="" width="24" height="24" />
+          <img src="/favicon.svg" alt="" width="30" height="30" />
           Seatkeeper
         </Link>
         {user ? (

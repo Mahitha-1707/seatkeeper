@@ -21,6 +21,11 @@ Checks done after the change (28 Nov 2026):
 - `npm run build` succeeded.
 - A test account `ui-check-7f3a@example.test` was created in the local `seatkeeper` database for this check.
 
+### Prompt 3 (28 Nov 2026)
+"remove this icon and keep something realistic" (screenshot of the flat blocky chair logo in the header).
+
+Result: `frontend/public/favicon.svg` redrawn as a shaded auditorium seat (backrest, cushion, armrests, legs, floor shadow) on a blue tile; the same file is the favicon and the header logo (header size 24 to 30 px). First redraw had a horizontal and a vertical stitch line on the backrest that together looked like a cross; replaced with two vertical channel-stitch lines. Checked by viewing the SVG full size and the header in the built-in browser.
+
 ## Where AI output was wrong or incomplete, and the fix
 
 | # | What was wrong | Correction | How it was verified |
