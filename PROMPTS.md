@@ -36,6 +36,11 @@ Result: an original SVG drawn from scratch with the same idea, in `frontend/publ
 
 Result: an original flat mark in the same simple, geometric style, in `frontend/public/favicon.svg`: a light ticket with side notches on the app's blue tile, with a seat (backrest, cushion, legs) cut out of its centre as negative space. Checked at 256, 32 and 16 px and in the header in the built-in browser.
 
+### Prompt 6 (28 Nov 2026)
+The official problem statement pasted in full (flows 1 to 7, G1 to G5, deliverables, deadline Saturday 5 December 2026 12:00 AM).
+
+Review against it: every flow and guarantee was already implemented and tested. One gap in wording: G1 says the guarantee must be a database guarantee, "not an `if` check in application code". The hold path locked the event row with `SELECT ... FOR UPDATE` (an accepted method) but then decided "does it fit?" with a Java `if` inside the lock. Changed `BookingService.createHold` so the insert itself is conditional (`INSERT ... SELECT ... WHERE capacity - held - booked >= :n`); 0 rows inserted means refused. Verified by test run 5 below.
+
 ## Where AI output was wrong or incomplete, and the fix
 
 | # | What was wrong | Correction | How it was verified |
@@ -60,6 +65,7 @@ All runs: local MySQL 9.6, database `seatbook_test`, command `cd backend; $env:D
 | 2 | 28 Nov 2026 | `Tests run: 15, Failures: 1, Errors: 0` BUILD FAILURE | `ConcurrencyIT` 6/6 passed. `ExpiryIT.expiredHoldReleasesSeatsWithoutAnyUserAction` failed on test timing (fix #5). |
 | 3 | 28 Nov 2026 | `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0` BUILD SUCCESS (1:21 min) | ConcurrencyIT 6, ExpiryIT 3, SecurityIT 6. |
 | 4 | 28 Nov 2026 | `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0` BUILD SUCCESS (1:59 min) | Repeat of run 3, unchanged code. |
+| 5 | 28 Nov 2026 | `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0` BUILD SUCCESS (1:44 min) | After the conditional `INSERT ... SELECT` change to hold creation (Prompt 6). |
 
 Verified by passing tests (runs 3 and 4): G1 last-seat race and mixed-quantity concurrency across two backend instances; G2 lazy expiry releasing seats with no user action and blocking late confirmation; G3 concurrent same-key replay, replay after TTL and after cancellation, key reuse rejected, different keys giving one booking; G4 401 without a token, 403 for non-organiser event creation, 404 for other users' IDs, My Bookings isolation; G5 API availability matching an independent SQL recomputation, confirm-vs-cancel races and repeated cancellations releasing seats once.
 

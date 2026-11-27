@@ -92,8 +92,36 @@ public class BookingService {
                                 + " or fewer.");
             }
             LocalDateTime now = inventory.dbNow();
-            long available = inventory.availableAt(eventId, now);
-            if (quantity > available) {
+            LocalDateTime expiresAt = now.plusSeconds(holdTtlSeconds);
+            // The capacity decision is made by MySQL, not by Java: the row is inserted only if
+            // capacity - unexpired held seats - confirmed seats >= quantity, evaluated in the same
+            // statement that inserts it. The event row lock above serializes competing inserts.
+            var keys = new GeneratedKeyHolder();
+            int inserted = jdbc.update(con -> {
+                var ps = con.prepareStatement("""
+                        INSERT INTO holds (event_id, user_id, quantity, status, created_at, expires_at)
+                        SELECT e.id, ?, ?, 'HELD', ?, ?
+                        FROM events e
+                        WHERE e.id = ?
+                          AND e.capacity
+                              - COALESCE((SELECT SUM(h.quantity) FROM holds h
+                                          WHERE h.event_id = e.id AND h.status = 'HELD' AND h.expires_at > ?), 0)
+                              - COALESCE((SELECT SUM(b.quantity) FROM bookings b
+                                          WHERE b.event_id = e.id AND b.status = 'CONFIRMED'), 0)
+                              >= ?
+                        """, Statement.RETURN_GENERATED_KEYS);
+                ps.setLong(1, me.id());
+                ps.setInt(2, quantity);
+                ps.setObject(3, now);
+                ps.setObject(4, expiresAt);
+                ps.setLong(5, eventId);
+                ps.setObject(6, now);
+                ps.setInt(7, quantity);
+                return ps;
+            }, keys);
+            if (inserted == 0) {
+                // Rejected by the database. Read what is left only to explain the refusal.
+                long available = inventory.availableAt(eventId, now);
                 String code = available == 0 ? "SOLD_OUT" : "NOT_ENOUGH_SEATS";
                 String message = available == 0
                         ? "Sold out. No seats are available for this event right now."
@@ -101,20 +129,6 @@ public class BookingService {
                                 + " available. Choose " + available + " or fewer.";
                 throw new ApiException(HttpStatus.CONFLICT, code, message, Map.of("available", available));
             }
-            LocalDateTime expiresAt = now.plusSeconds(holdTtlSeconds);
-            var keys = new GeneratedKeyHolder();
-            jdbc.update(con -> {
-                var ps = con.prepareStatement("""
-                        INSERT INTO holds (event_id, user_id, quantity, status, created_at, expires_at)
-                        VALUES (?, ?, ?, 'HELD', ?, ?)
-                        """, Statement.RETURN_GENERATED_KEYS);
-                ps.setLong(1, eventId);
-                ps.setLong(2, me.id());
-                ps.setInt(3, quantity);
-                ps.setObject(4, now);
-                ps.setObject(5, expiresAt);
-                return ps;
-            }, keys);
             return new HoldView(keys.getKey().longValue(), eventId, event.name(), quantity, "HELD",
                     Times.utc(now), Times.utc(expiresAt), Times.utc(now));
         });
