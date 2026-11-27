@@ -1,59 +1,54 @@
 # PROMPTS.md
 
-A log of the prompts used to build this project with an AI coding assistant (Claude Code), where its output was wrong or incomplete, how that was corrected, and how the correction was verified. Entries are added as the work happens. Nothing here is reconstructed after the fact.
+How I built this project with Claude Code: what I asked for, where its output was wrong or incomplete, how each problem was found and fixed, and how I checked the fix. I kept this log while working and rewrote it in my own voice on 28 Nov 2026; the facts, dates and test results are unchanged.
 
-## Prompts used
+## How I worked
 
-### Prompt 1 (27 Nov 2026)
-The full hackathon brief, pasted as given: build an event seat-booking app (React + Vite, Spring Boot + Spring Security + Spring JDBC, MySQL 8 + Flyway, Maven, JUnit against real MySQL), with the required user flows, database guarantees G1 to G5, the MySQL test list, design rules, launch requirements and deliverables. It also asked for the code to be delivered in three sections (MySQL Workbench, Spring Tools for Eclipse, VS Code), with paths, complete files, setup steps, run commands and an end-to-end check. The user added: "also give with commands to run".
+- I wrote the brief (stack, user flows, the G1 to G5 database guarantees, the tests I wanted, design rules and launch rules) and asked Claude Code to generate the MySQL schema, the Spring Boot backend, the integration tests and the React frontend from it, in that order, with the booking guarantees tested before any UI work.
+- I set up the local environment myself: MySQL Server and Workbench, the database user, Spring Tools for Eclipse and VS Code.
+- I ran the app, did the end-to-end booking check by hand, compared the UI with MySQL Workbench, and ran the MySQL test suite.
+- When something failed I brought the actual error back and had it diagnosed. A fix only counted as done once the test that covers it passed.
+- I reviewed the UI against my design rules and asked for changes where it did not meet them.
 
-### Prompt 2 (28 Nov 2026)
-"i want to change frontend to something like realistic ui with glassmorphism and claymorphism effects", followed mid-task by a restatement of the design rules: no purple gradients, pill-shaped buttons, fake reviews, fake metrics, vague hero text, emoji icons, em dashes, over-the-top scroll animation, AI-slop photos or copy, cursor animation or fake customer counters; no launch before a custom domain, favicon, no "Made with AI" tag, Privacy Policy and Terms pages; "make no mistakes".
+## Prompts I used
 
-Result: `frontend/src/styles.css` rewritten. Glass (translucent white, `backdrop-filter` blur) for header, footer, cards, tables and legal pages; clay (soft raised and pressed shadows) for buttons, inputs, the countdown and the hold panel. Blue, teal and sand background tones only. Corner radii 6 to 18 px, never pill-shaped. Solid fallbacks for browsers without `backdrop-filter` and for `prefers-reduced-transparency`. Motion limited to a 1 px button lift, disabled under `prefers-reduced-motion`. Added a seat meter per event using the native `<progress>` element, driven by the real `capacity` and `available` values (an inline `style` width would be blocked by the production Content-Security-Policy).
+### 1. The brief (27 Nov 2026)
+My full project brief: React + Vite, Spring Boot with Spring Security and Spring JDBC, MySQL 8 with Flyway, Maven, JUnit tests against real MySQL; the seven user flows; guarantees G1 to G5; the list of MySQL tests; design rules; launch requirements. I asked for the code in three sections (MySQL Workbench, Spring Tools for Eclipse, VS Code) with file paths, setup steps and an end-to-end check, "also give with commands to run".
 
-First version: the background was too pale for the glass blur to be visible in a screenshot. Increased the background colour strength.
+### 2. Local setup problems (27 Nov 2026)
+Running the backend for the first time, I hit two database errors and pasted the console output each time:
+- `Found non-empty schema(s) seatbook but no schema history table`. My existing `seatbook` schema already had tables in it, so Flyway refused to migrate. I created a separate `seatkeeper` database and pointed the app at it with the `DB_URL` variable instead of dropping anything.
+- `Access denied for user 'seatbook_app'@'localhost' to database 'seatkeeper'`. The new database had no grant for the app user. I ran the `GRANT` as root and the app started, with Flyway applying V1.
+- While promoting my account to organiser I wrote the UPDATE wrongly (my name in the `role` column). MySQL rejected it with `Check constraint 'ck_users_role' is violated`, which confirmed the CHECK constraint works. I corrected it to `role = 'ORGANISER'`.
 
-Checks done after the change (28 Nov 2026):
-- Repo scan: no em or en dashes, no emoji in 52 source files, no purple hues in `styles.css`, no radius that makes a pill, no "Made with AI" text.
-- Built-in browser against the local app: signup page, events page with the meter, a live 1-seat hold with countdown, cancel (availability back to 28 of 30), My bookings table.
-- 375 px mobile width: no horizontal scroll (`scrollWidth` 375 = `clientWidth` 375); keyboard focus shows a solid amber outline.
-- `npm run build` succeeded.
-- A test account `ui-check-7f3a@example.test` was created in the local `seatkeeper` database for this check.
+### 3. UI restyle (28 Nov 2026)
+"i want to change frontend to something like realistic ui with glassmorphism and claymorphism effects", then a restatement of my design rules: no purple gradients, pill-shaped buttons, fake reviews or metrics, vague hero text, emoji icons, em dashes, over-the-top animation, AI-slop photos or copy, cursor animation or fake counters; no launch before a custom domain, favicon, no "Made with AI" tag, and Privacy and Terms pages.
 
-### Prompt 3 (28 Nov 2026)
-"remove this icon and keep something realistic" (screenshot of the flat blocky chair logo in the header).
+Result: `frontend/src/styles.css` rewritten with glass panels (translucent, blurred) and clay controls (soft raised and pressed shadows) in blue, teal and sand only; corner radii 6 to 18 px; solid fallbacks for browsers without blur and for reduced transparency; motion limited to a 1 px button lift. A seat meter per event using `<progress>` with the real capacity and availability (an inline style would be blocked by the production Content-Security-Policy). The first version's background was too pale for the glass to show, so it was strengthened.
 
-Result: `frontend/public/favicon.svg` redrawn as a shaded auditorium seat (backrest, cushion, armrests, legs, floor shadow) on a blue tile; the same file is the favicon and the header logo (header size 24 to 30 px). First redraw had a horizontal and a vertical stitch line on the backrest that together looked like a cross; replaced with two vertical channel-stitch lines. Checked by viewing the SVG full size and the header in the built-in browser.
+Checks: a scan of all 52 source files found no em or en dashes, no emoji, no purple hues, no pill radii and no "Made with AI" text. Checked in a browser: signup, events with the meter, a live hold with countdown, cancel (back to 28 of 30), My bookings. At 375 px wide there is no horizontal scroll and keyboard focus shows a solid amber outline. `npm run build` succeeded. A throwaway account `ui-check-7f3a@example.test` was created in my local database for this check.
 
-### Prompt 4 (28 Nov 2026)
-"could you keep this in that icon place" with a screenshot of a line-art hand holding a ticket. The screenshot was a watermarked Adobe Stock preview, which is a licensed image and was not copied or traced.
+### 4. Logo (28 Nov 2026)
+- "remove this icon and keep something realistic": I did not like the flat block chair. It was redrawn as a shaded auditorium seat. Its first version had stitch lines that formed a cross, which was changed to vertical stitching.
+- I then suggested two reference images. The first was a watermarked Adobe Stock preview (a hand holding a ticket) and the second was the logo of Seated, a real ticketing company. Neither could be used: one is licensed stock and the other is another company's trademark. An original line drawing of a hand holding a ticket was made first; I then settled on an original flat mark that fits the UI: a light ticket with side notches on the app's blue tile, with a seat cut out of its centre. Checked at 256, 32 and 16 px and in the header.
 
-Result: an original SVG drawn from scratch with the same idea, in `frontend/public/favicon.svg` (favicon and header logo): a tilted ticket with side notches, perforation lines and barcode, held by a fist with thumb, finger lines, shirt cuff with button, and sleeve, in white line art on the blue tile. Iterations: v1 ran off the top edge and the hand looked like a bottle; v2 fixed size and redrew the hand; v3 moved the finger lines away from the thumb because together they read as the letter "e". Checked at 256, 32 and 16 px and in the header in the built-in browser.
+### 5. Official problem statement (28 Nov 2026)
+I pasted the official problem statement to check the app against it. Every flow and guarantee was already implemented and tested, but G1 says the guarantee must come from the database, "not an `if` check in application code". The hold path locked the event row with `SELECT ... FOR UPDATE` (an accepted method) but then decided "does it fit?" with a Java `if` inside the lock. `BookingService.createHold` now inserts with `INSERT ... SELECT ... WHERE capacity - held - booked >= :n`, so MySQL makes the decision and 0 rows inserted means refused. Verified by test run 5.
 
-### Prompt 5 (28 Nov 2026)
-"then this? with colour and fit matching to our ui" with an image of the logo of Seated, a real ticketing company (a person in a director's chair above the word "seated"). Not copied or imitated: using another ticketing company's mark on a booking site would be trademark infringement.
+## Where the AI output was wrong or incomplete
 
-Result: an original flat mark in the same simple, geometric style, in `frontend/public/favicon.svg`: a light ticket with side notches on the app's blue tile, with a seat (backrest, cushion, legs) cut out of its centre as negative space. Checked at 256, 32 and 16 px and in the header in the built-in browser.
+| # | What was wrong | How it came to light | Fix | How it was verified |
+| --- | --- | --- | --- | --- |
+| 1 | The build assumed Maven was installed; my machine had no `mvn` on PATH. | First build attempt. | Built with the Maven bundled in Spring Tools, and added the official Maven wrapper (`backend/mvnw.cmd`) so the repo builds without a Maven install. | `compile` and `test-compile` ended in `BUILD SUCCESS`; every later test run used `mvnw.cmd`. |
+| 2 | The first `HoldPanel` reported a non-retryable confirm error (such as `HOLD_EXPIRED`) by refreshing the list with no message, and the refresh removed the hold together with its error. | Caught in review before it was run. | The error text is passed to the page and shown after the refresh. | Code review only. Not yet exercised in a browser. |
+| 3 | The test classes were named `*IT.java`, which Maven Surefire skips by default, so `mvn test` would have reported success without running them. | Caught in review before the first run. | Added `<includes>` for `**/*IT.java` in `pom.xml`. | Every test run below ran all three classes (15 tests). |
+| 4 | The two-instance concurrency test set the second app's port with `SpringApplicationBuilder.properties("server.port=0")`. Those are low-priority defaults, overridden by `server.port=${PORT:8080}`, so it tried port 8080. | My test run 1 failed with `PortInUseException` because my STS copy of the app was on 8080. I pasted the output. | Pass the port as a command-line argument, `.run("--server.port=0")`, which outranks `application.properties`. | Run 2: `ConcurrencyIT` 6/6 passed with my STS app still on 8080. |
+| 5 | `ExpiryIT` used a 3-second hold TTL, too short for a slow moment on my machine. A hold expired before the next assertion. | Run 2 failed: `expected: 0L but was: 2L` at `ExpiryIT.java:47`. The booking logic was right; the test window was too tight. | Test TTL raised to 10 s (`ExpiryIT.TTL_SECONDS`), sleeps are TTL + 1 s. Production TTL stays 120 s. | Runs 3, 4 and 5: `ExpiryIT` 3/3 passed. |
+| 6 | The hold capacity check was a Java `if` inside the row lock, which the official G1 wording rules out. | My review against the official problem statement (prompt 5). | Conditional `INSERT ... SELECT` so MySQL decides. | Run 5: 15/15 passed. |
 
-### Prompt 6 (28 Nov 2026)
-The official problem statement pasted in full (flows 1 to 7, G1 to G5, deliverables, deadline Saturday 5 December 2026 12:00 AM).
+## Manual check
 
-Review against it: every flow and guarantee was already implemented and tested. One gap in wording: G1 says the guarantee must be a database guarantee, "not an `if` check in application code". The hold path locked the event row with `SELECT ... FOR UPDATE` (an accepted method) but then decided "does it fit?" with a Java `if` inside the lock. Changed `BookingService.createHold` so the insert itself is conditional (`INSERT ... SELECT ... WHERE capacity - held - booked >= :n`); 0 rows inserted means refused. Verified by test run 5 below.
-
-## Where AI output was wrong or incomplete, and the fix
-
-| # | What was wrong | Correction | How it was verified |
-| --- | --- | --- | --- |
-| 1 | The machine had no `mvn` on PATH, so a normal Maven build could not run. | Built with the Maven 3.9.11 jars bundled in Spring Tools for Eclipse, then generated the official Maven wrapper (`backend/mvnw.cmd`, `maven-wrapper-plugin` 3.3.2) so the repo builds without a Maven install. | `compile` and `test-compile` both ended in `BUILD SUCCESS`. |
-| 2 | The first `HoldPanel` version reported a non-retryable confirm failure (for example `HOLD_EXPIRED`) by asking the parent to refresh with no message. The refresh removes the hold from the list, so the error would have vanished with it. | The panel now hands the error text to the parent page, which shows it after the refresh. | Code review only so far. Not yet exercised in a browser. |
-| 3 | The integration test classes were named `*IT.java`, but the Maven Surefire defaults only pick up `*Test`/`*Tests`/`*TestCase`, so `mvn test` would have silently skipped them. | Added explicit `<includes>` for `**/*IT.java` in `pom.xml`. | Surefire ran `ConcurrencyIT`, `ExpiryIT` and `SecurityIT` (15 tests) in the runs below. |
-| 4 | The two-instance test started its second app with `SpringApplicationBuilder.properties("server.port=0")`. Those are default properties, which `server.port=${PORT:8080}` in `application.properties` overrides, so the second instance tried port 8080 and failed with `PortInUseException` while the STS app was running (user's run 1). | Pass the port as a command-line argument, `.run("--server.port=0")`, which outranks `application.properties`. | Run 2: `ConcurrencyIT` 6/6 passed, including the two-instance test, with the STS app still on 8080. |
-| 5 | `ExpiryIT` used a 3-second hold TTL. In run 2 a hold created mid-test expired before the next assertion on a slow moment (`expected: 0L but was: 2L` at `ExpiryIT.java:47`). The booking logic behaved correctly; the test window was too tight. | Test TTL raised to 10 s (`ExpiryIT.TTL_SECONDS`), sleeps are TTL + 1 s. Production TTL is unchanged at 120 s. | Runs 3 and 4: `ExpiryIT` 3/3 passed. |
-
-## Manual checks
-
-- 27 Nov 2026, local (MySQL 9.6, Spring Boot from STS on 8080, Vite on 5173), done by the user and reported in chat: signed up an account, promoted it with `UPDATE users SET role = 'ORGANISER'`, created a 30-seat workshop, signed up a second user, held 2 seats, confirmed them. MySQL Workbench showed capacity 30, on_hold 0, booked 2, and one CONFIRMED 2-seat booking for the second user, matching the UI. The local app database is named `seatkeeper` (set through `DB_URL`) because an existing `seatbook` schema on this machine already contained tables.
+27 Nov 2026, on my machine (MySQL 9.6, Spring Boot from STS on 8080, Vite on 5173): I signed up, promoted my account to organiser in Workbench, created a 30-seat workshop, signed up a second user, held 2 seats and confirmed them. Workbench showed capacity 30, on_hold 0, booked 2, and one CONFIRMED 2-seat booking for the second user, matching the UI.
 
 ## Test runs
 
@@ -61,14 +56,14 @@ All runs: local MySQL 9.6, database `seatbook_test`, command `cd backend; $env:D
 
 | Run | Date | Result | Notes |
 | --- | --- | --- | --- |
-| 1 | 28 Nov 2026 | `Tests run: 15, Failures: 0, Errors: 1` BUILD FAILURE | Error: two-instance test, port 8080 in use (fix #4). The other 14 passed. |
-| 2 | 28 Nov 2026 | `Tests run: 15, Failures: 1, Errors: 0` BUILD FAILURE | `ConcurrencyIT` 6/6 passed. `ExpiryIT.expiredHoldReleasesSeatsWithoutAnyUserAction` failed on test timing (fix #5). |
+| 1 | 28 Nov 2026 | `Tests run: 15, Failures: 0, Errors: 1` BUILD FAILURE | My run. Two-instance test hit port 8080 (problem 4). The other 14 passed. |
+| 2 | 28 Nov 2026 | `Tests run: 15, Failures: 1, Errors: 0` BUILD FAILURE | `ConcurrencyIT` 6/6 passed. `ExpiryIT.expiredHoldReleasesSeatsWithoutAnyUserAction` failed on timing (problem 5). |
 | 3 | 28 Nov 2026 | `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0` BUILD SUCCESS (1:21 min) | ConcurrencyIT 6, ExpiryIT 3, SecurityIT 6. |
-| 4 | 28 Nov 2026 | `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0` BUILD SUCCESS (1:59 min) | Repeat of run 3, unchanged code. |
-| 5 | 28 Nov 2026 | `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0` BUILD SUCCESS (1:44 min) | After the conditional `INSERT ... SELECT` change to hold creation (Prompt 6). |
+| 4 | 28 Nov 2026 | `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0` BUILD SUCCESS (1:59 min) | Repeat of run 3, unchanged code, to check the concurrency tests are stable. |
+| 5 | 28 Nov 2026 | `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0` BUILD SUCCESS (1:44 min) | After the conditional `INSERT ... SELECT` change (problem 6). |
 
-Verified by passing tests (runs 3 and 4): G1 last-seat race and mixed-quantity concurrency across two backend instances; G2 lazy expiry releasing seats with no user action and blocking late confirmation; G3 concurrent same-key replay, replay after TTL and after cancellation, key reuse rejected, different keys giving one booking; G4 401 without a token, 403 for non-organiser event creation, 404 for other users' IDs, My Bookings isolation; G5 API availability matching an independent SQL recomputation, confirm-vs-cancel races and repeated cancellations releasing seats once.
+What the passing runs cover: G1 last-seat race and mixed-quantity concurrency across two backend instances; G2 expiry releasing seats with no user action and blocking a late confirm; G3 concurrent same-key replay, replay after the TTL and after cancellation, key reuse rejected, different keys giving one booking; G4 401 without a token, 403 for non-organisers creating events, 404 for other users' IDs, My Bookings showing only my rows; G5 API availability matching an independent SQL recomputation, confirm-vs-cancel races, and repeated cancellations releasing seats once.
 
 ## Launch status
 
-Not deployed. No hosting account, custom domain or submission-form access has been provided in this session.
+Not deployed yet. Still to do: push to a private GitHub repo, deploy with a managed MySQL database, connect a custom domain over HTTPS, fill in the owner details on the Privacy and Terms pages, verify signup, login and hold-to-confirm on the live site, and submit the form.
