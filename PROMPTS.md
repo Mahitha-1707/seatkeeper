@@ -64,6 +64,15 @@ All runs: local MySQL 9.6, database `seatbook_test`, command `cd backend; $env:D
 
 What the passing runs cover: G1 last-seat race and mixed-quantity concurrency across two backend instances; G2 expiry releasing seats with no user action and blocking a late confirm; G3 concurrent same-key replay, replay after the TTL and after cancellation, key reuse rejected, different keys giving one booking; G4 401 without a token, 403 for non-organisers creating events, 404 for other users' IDs, My Bookings showing only my rows; G5 API availability matching an independent SQL recomputation, confirm-vs-cancel races, and repeated cancellations releasing seats once.
 
+## Production check (28 Nov 2026)
+
+Deployment: frontend on Vercel (https://seatkeeper-nine.vercel.app), backend on Render (https://seatkeeper-api.onrender.com, Docker, free plan), database on Aiven MySQL (free plan). Vercel forwards `/api/*` to Render through `frontend/vercel.json`.
+
+Checked from a script against the live Vercel URL, with throwaway `example.test` accounts:
+- `GET /api/health` through Vercel: 200 `{"status":"ok"}`. Direct load of `/events`: 200 with the app and the Content-Security-Policy header. Favicon served as `image/svg+xml`.
+- Without a token, `GET /api/events`: 401. Signup returned role `USER`; login and `/auth/me` worked; a regular user creating an event got 403.
+- On the workshop I created as organiser (capacity 25, 22 available at the start): hold of 2 seats returned `expiresAt` exactly 120 s after `serverTime`; availability went 22 to 20. Confirm with an `Idempotency-Key`: 201, `Idempotent-Replayed: false`. Same key again: 201, `Idempotent-Replayed: true`, identical body (booking #2). A new key on the same hold: 409. A second user cancelling that booking: 404. My Bookings showed booking #2 for the owner and nothing for the second user. Availability stayed 20 after confirm. Cancelling the booking twice released 2 seats, then 0; availability back to 22.
+
 ## Launch status
 
-Not deployed yet. Still to do: push to a private GitHub repo, deploy with a managed MySQL database, connect a custom domain over HTTPS, fill in the owner details on the Privacy and Terms pages, verify signup, login and hold-to-confirm on the live site, and submit the form.
+Live at https://seatkeeper-nine.vercel.app. Not yet done: custom domain over HTTPS, owner details on the Privacy and Terms pages, and the submission form.

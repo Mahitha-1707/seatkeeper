@@ -258,4 +258,17 @@ Production build: `npm run build` writes `frontend/dist/`. The Dockerfile copies
 - Not yet implemented: login rate limiting and email verification.
 
 ## Deployment
-The app is one container (`Dockerfile`): build the frontend, copy it into Spring Boot's static resources, run the jar. It needs a managed MySQL 8 database and the `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` variables (use `sslMode=REQUIRED` in `DB_URL` for a remote database). Put it behind an HTTPS host or proxy; `server.forward-headers-strategy=framework` is set. Current launch status is recorded in `PROMPTS.md`.
+
+Live: **https://seatkeeper-nine.vercel.app**
+
+| Part | Host | Config |
+| --- | --- | --- |
+| Frontend | Vercel, root directory `frontend`, Vite preset, build `npm run build`, output `dist` | `frontend/vercel.json` forwards `/api/*` to the backend and serves `index.html` for app routes |
+| Backend | Render web service (Docker, free plan), root directory `backend` | `backend/Dockerfile`; health check `/api/health` |
+| Database | Aiven for MySQL (free plan) | Flyway applies migrations on backend startup |
+
+Backend environment variables on Render: `DB_URL` (`jdbc:mysql://<host>:<port>/defaultdb?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`), `DB_USERNAME`, `DB_PASSWORD`, `DB_POOL_SIZE=5`, `ORGANISER_EMAIL`, `ORGANISER_PASSWORD`, `JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k`.
+
+To deploy your own copy: create the MySQL database, create the Render service from `backend/` with those variables, then point `destination` in `frontend/vercel.json` at your Render URL and import `frontend/` into Vercel. The free Render plan sleeps after about 15 idle minutes; a 10-minute uptime ping on `/api/health` keeps it awake.
+
+The root `Dockerfile` is an alternative single-container build (frontend served by Spring Boot); it has not been built in this environment.
