@@ -26,6 +26,11 @@ Checks done after the change (28 Nov 2026):
 
 Result: `frontend/public/favicon.svg` redrawn as a shaded auditorium seat (backrest, cushion, armrests, legs, floor shadow) on a blue tile; the same file is the favicon and the header logo (header size 24 to 30 px). First redraw had a horizontal and a vertical stitch line on the backrest that together looked like a cross; replaced with two vertical channel-stitch lines. Checked by viewing the SVG full size and the header in the built-in browser.
 
+### Prompt 4 (28 Nov 2026)
+"could you keep this in that icon place" with a screenshot of a line-art hand holding a ticket. The screenshot was a watermarked Adobe Stock preview, which is a licensed image and was not copied or traced.
+
+Result: an original SVG drawn from scratch with the same idea, in `frontend/public/favicon.svg` (favicon and header logo): a tilted ticket with side notches, perforation lines and barcode, held by a fist with thumb, finger lines, shirt cuff with button, and sleeve, in white line art on the blue tile. Iterations: v1 ran off the top edge and the hand looked like a bottle; v2 fixed size and redrew the hand; v3 moved the finger lines away from the thumb because together they read as the letter "e". Checked at 256, 32 and 16 px and in the header in the built-in browser.
+
 ## Where AI output was wrong or incomplete, and the fix
 
 | # | What was wrong | Correction | How it was verified |
