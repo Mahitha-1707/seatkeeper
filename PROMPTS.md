@@ -31,6 +31,11 @@ Result: `frontend/public/favicon.svg` redrawn as a shaded auditorium seat (backr
 
 Result: an original SVG drawn from scratch with the same idea, in `frontend/public/favicon.svg` (favicon and header logo): a tilted ticket with side notches, perforation lines and barcode, held by a fist with thumb, finger lines, shirt cuff with button, and sleeve, in white line art on the blue tile. Iterations: v1 ran off the top edge and the hand looked like a bottle; v2 fixed size and redrew the hand; v3 moved the finger lines away from the thumb because together they read as the letter "e". Checked at 256, 32 and 16 px and in the header in the built-in browser.
 
+### Prompt 5 (28 Nov 2026)
+"then this? with colour and fit matching to our ui" with an image of the logo of Seated, a real ticketing company (a person in a director's chair above the word "seated"). Not copied or imitated: using another ticketing company's mark on a booking site would be trademark infringement.
+
+Result: an original flat mark in the same simple, geometric style, in `frontend/public/favicon.svg`: a light ticket with side notches on the app's blue tile, with a seat (backrest, cushion, legs) cut out of its centre as negative space. Checked at 256, 32 and 16 px and in the header in the built-in browser.
+
 ## Where AI output was wrong or incomplete, and the fix
 
 | # | What was wrong | Correction | How it was verified |
