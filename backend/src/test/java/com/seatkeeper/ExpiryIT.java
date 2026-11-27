@@ -12,14 +12,17 @@ import com.seatkeeper.support.Api;
 import com.seatkeeper.support.IntegrationTestBase;
 
 /**
- * G2 and G3 with real waiting. The hold TTL is shortened to 3 seconds for this class only
- * (production uses 120). Nothing in the test touches the database to force expiry.
+ * G2 and G3 with real waiting. The hold TTL is shortened to 10 seconds for this class only
+ * (production uses 120). 10 s leaves room for a slow machine between steps that must happen
+ * while a hold is still live; 3 s proved too tight in a real run. Nothing in the test touches the database to force expiry.
  */
-@TestPropertySource(properties = "app.hold-ttl-seconds=3")
+@TestPropertySource(properties = "app.hold-ttl-seconds=" + ExpiryIT.TTL_SECONDS)
 class ExpiryIT extends IntegrationTestBase {
 
+    static final int TTL_SECONDS = 10;
+
     private static void sleepPastTtl() throws InterruptedException {
-        Thread.sleep(4_000);
+        Thread.sleep((TTL_SECONDS + 1) * 1000L);
     }
 
     @Test
@@ -66,7 +69,7 @@ class ExpiryIT extends IntegrationTestBase {
         JsonNode hold = hold(user, eventId, 1).json();
         java.time.Instant created = java.time.Instant.parse(hold.get("createdAt").asText());
         java.time.Instant expires = java.time.Instant.parse(hold.get("expiresAt").asText());
-        assertThat(java.time.Duration.between(created, expires).getSeconds()).isEqualTo(3);
+        assertThat(java.time.Duration.between(created, expires).getSeconds()).isEqualTo(TTL_SECONDS);
         assertThat(hold.get("serverTime").asText()).endsWith("Z");
     }
 

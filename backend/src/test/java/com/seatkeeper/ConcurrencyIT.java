@@ -44,7 +44,8 @@ class ConcurrencyIT extends IntegrationTestBase {
         // A second, independent application instance (own Tomcat, own connection pool)
         // on the same MySQL database. Requests alternate between the two instances.
         try (var second = new SpringApplicationBuilder(SeatkeeperApplication.class)
-                .profiles("test").properties("server.port=0").run()) {
+                // Command-line args outrank application.properties (server.port=${PORT:8080}).
+                .profiles("test").run("--server.port=0")) {
             int secondPort = ((ServletWebServerApplicationContext) second).getWebServer().getPort();
             Api[] instances = {api, new Api("http://localhost:" + secondPort)};
 

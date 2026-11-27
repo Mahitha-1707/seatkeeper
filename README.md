@@ -201,7 +201,7 @@ In STS: right-click the project, **Run As > Maven test** (add `DB_PASSWORD` to t
 | `ConcurrencyIT.repeatedCancellations_releaseSeatsExactlyOnce` | 6 concurrent and then sequential cancels of a hold and of a booking release seats once |
 | `SecurityIT.*` | 401 without a token; signup cannot become organiser; users get 403 on event creation; other users' IDs give 404 and change nothing; My Bookings shows only your rows; logout revokes; password stored as bcrypt; input validation |
 
-`ExpiryIT` sets the hold TTL to 3 seconds for that test class only (`@TestPropertySource`); the app uses 120 seconds. Nothing in the tests edits timestamps to force expiry. See `PROMPTS.md` for the recorded test runs.
+`ExpiryIT` sets the hold TTL to 10 seconds for that test class only (`@TestPropertySource`); the app uses 120 seconds. Nothing in the tests edits timestamps to force expiry. Latest local result: `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0`, BUILD SUCCESS (twice in a row). See `PROMPTS.md` for every recorded run, including the two failures and their fixes.
 
 ---
 
