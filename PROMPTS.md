@@ -7,6 +7,20 @@ A log of the prompts used to build this project with an AI coding assistant (Cla
 ### Prompt 1 (27 Nov 2026)
 The full hackathon brief, pasted as given: build an event seat-booking app (React + Vite, Spring Boot + Spring Security + Spring JDBC, MySQL 8 + Flyway, Maven, JUnit against real MySQL), with the required user flows, database guarantees G1 to G5, the MySQL test list, design rules, launch requirements and deliverables. It also asked for the code to be delivered in three sections (MySQL Workbench, Spring Tools for Eclipse, VS Code), with paths, complete files, setup steps, run commands and an end-to-end check. The user added: "also give with commands to run".
 
+### Prompt 2 (28 Nov 2026)
+"i want to change frontend to something like realistic ui with glassmorphism and claymorphism effects", followed mid-task by a restatement of the design rules: no purple gradients, pill-shaped buttons, fake reviews, fake metrics, vague hero text, emoji icons, em dashes, over-the-top scroll animation, AI-slop photos or copy, cursor animation or fake customer counters; no launch before a custom domain, favicon, no "Made with AI" tag, Privacy Policy and Terms pages; "make no mistakes".
+
+Result: `frontend/src/styles.css` rewritten. Glass (translucent white, `backdrop-filter` blur) for header, footer, cards, tables and legal pages; clay (soft raised and pressed shadows) for buttons, inputs, the countdown and the hold panel. Blue, teal and sand background tones only. Corner radii 6 to 18 px, never pill-shaped. Solid fallbacks for browsers without `backdrop-filter` and for `prefers-reduced-transparency`. Motion limited to a 1 px button lift, disabled under `prefers-reduced-motion`. Added a seat meter per event using the native `<progress>` element, driven by the real `capacity` and `available` values (an inline `style` width would be blocked by the production Content-Security-Policy).
+
+First version: the background was too pale for the glass blur to be visible in a screenshot. Increased the background colour strength.
+
+Checks done after the change (28 Nov 2026):
+- Repo scan: no em or en dashes, no emoji in 52 source files, no purple hues in `styles.css`, no radius that makes a pill, no "Made with AI" text.
+- Built-in browser against the local app: signup page, events page with the meter, a live 1-seat hold with countdown, cancel (availability back to 28 of 30), My bookings table.
+- 375 px mobile width: no horizontal scroll (`scrollWidth` 375 = `clientWidth` 375); keyboard focus shows a solid amber outline.
+- `npm run build` succeeded.
+- A test account `ui-check-7f3a@example.test` was created in the local `seatkeeper` database for this check.
+
 ## Where AI output was wrong or incomplete, and the fix
 
 | # | What was wrong | Correction | How it was verified |

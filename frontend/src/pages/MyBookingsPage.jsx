@@ -111,6 +111,7 @@ export default function MyBookingsPage() {
           {data.bookings.length === 0 ? (
             <p className="muted">No bookings yet.</p>
           ) : (
+            <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr>
@@ -126,12 +127,14 @@ export default function MyBookingsPage() {
                 {data.bookings.map((b) => <BookingRow key={b.id} booking={b} onChanged={onChanged} />)}
               </tbody>
             </table>
+            </div>
           )}
 
           {pastHolds.length > 0 && (
             <>
               <h2>Past holds</h2>
-              <table className="table">
+              <div className="table-wrap">
+            <table className="table">
                 <thead>
                   <tr>
                     <th scope="col">Hold</th>
@@ -155,6 +158,7 @@ export default function MyBookingsPage() {
                   ))}
                 </tbody>
               </table>
+            </div>
             </>
           )}
         </>

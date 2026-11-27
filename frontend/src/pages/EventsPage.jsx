@@ -52,6 +52,15 @@ function EventItem({ event, myHolds, onChanged }) {
           {soldOut ? 'Sold out' : `${event.available} of ${event.capacity} seats available`}
         </p>
       </div>
+      <progress
+        className="seat-meter"
+        max={event.capacity}
+        value={event.capacity - event.available}
+        aria-label={`${event.capacity - event.available} of ${event.capacity} seats taken or on hold`}
+      />
+      <p className="seat-meter-label">
+        {event.capacity - event.available} taken or on hold
+      </p>
 
       <form className="hold-form" onSubmit={onHold} noValidate>
         <label htmlFor={inputId}>Seats</label>
