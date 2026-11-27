@@ -1,0 +1,211 @@
+// API client. All requests go to /api on the same origin
+// (Vite proxy in development, Spring Boot itself in production).
+
+const TOKEN_KEY = 'seatkeeper.token';
+const CONFIRM_KEYS = 'seatkeeper.confirmKeys';
+
+export class ApiError extends Error {
+  constructor(status, code, message, details = {}) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+
+  /** True when we do not know whether the server applied the request. */
+  get retryable() {
+    return this.status === 0 || this.status === 502 || this.status === 503 || this.status === 504;
+  }
+}
+
+function readStorage(key) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    // Storage blocked: the app still works for this page load.
+  }
+}
+
+export function getToken() {
+  return readStorage(TOKEN_KEY);
+}
+
+export function setToken(token) {
+  writeStorage(TOKEN_KEY, token);
+}
+
+async function request(method, path, { body, headers = {}, timeoutMs = 15000 } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const token = getToken();
+  const init = {
+    method,
+    headers: { Accept: 'application/json', ...headers },
+    signal: controller.signal,
+  };
+  if (token) init.headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) {
+    init.headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(body);
+  }
+
+  let res;
+  try {
+    res = await fetch(`/api${path}`, init);
+  } catch (err) {
+    const timedOut = err && err.name === 'AbortError';
+    throw new ApiError(
+      0,
+      timedOut ? 'TIMEOUT' : 'NETWORK_ERROR',
+      timedOut ? 'The server took too long to respond.' : 'Could not reach the server. Check your connection.',
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+
+  let data = null;
+  const text = await res.text();
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!res.ok) {
+    if (res.status === 401 && token) {
+      setToken(null);
+      window.dispatchEvent(new Event('seatkeeper:signed-out'));
+    }
+    const code = (data && data.error) || `HTTP_${res.status}`;
+    const message = (data && data.message) || `Request failed (${res.status}).`;
+    throw new ApiError(res.status, code, message, data || {});
+  }
+  return { data, headers: res.headers };
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ---------------------------------------------------------------- auth
+
+export async function signup(email, password, displayName) {
+  const { data } = await request('POST', '/auth/signup', { body: { email, password, displayName } });
+  setToken(data.token);
+  return data.user;
+}
+
+export async function login(email, password) {
+  const { data } = await request('POST', '/auth/login', { body: { email, password } });
+  setToken(data.token);
+  return data.user;
+}
+
+export async function logout() {
+  try {
+    await request('POST', '/auth/logout');
+  } finally {
+    setToken(null);
+  }
+}
+
+export async function me() {
+  return (await request('GET', '/auth/me')).data;
+}
+
+// ---------------------------------------------------------------- events
+
+export async function listEvents() {
+  return (await request('GET', '/events')).data;
+}
+
+export async function createEvent(name, capacity) {
+  return (await request('POST', '/events', { body: { name, capacity } })).data;
+}
+
+export async function holdSeats(eventId, quantity) {
+  return (await request('POST', `/events/${eventId}/holds`, { body: { quantity } })).data;
+}
+
+// ---------------------------------------------------------------- confirm (idempotent)
+
+function loadConfirmKeys() {
+  try {
+    return JSON.parse(window.sessionStorage.getItem(CONFIRM_KEYS) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function saveConfirmKeys(keys) {
+  try {
+    window.sessionStorage.setItem(CONFIRM_KEYS, JSON.stringify(keys));
+  } catch {
+    // ignore
+  }
+}
+
+function newKey() {
+  if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+    return window.crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * One Idempotency-Key per hold. It is created on the first attempt, kept in sessionStorage
+ * and reused for every retry of that hold's confirmation (timeouts, network errors, a page
+ * reload, or the user pressing Confirm again). The server returns the original booking.
+ */
+export function confirmKeyFor(holdId) {
+  const keys = loadConfirmKeys();
+  if (!keys[holdId]) {
+    keys[holdId] = newKey();
+    saveConfirmKeys(keys);
+  }
+  return keys[holdId];
+}
+
+export async function confirmHold(holdId, { attempts = 3 } = {}) {
+  const key = confirmKeyFor(holdId);
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      const { data } = await request('POST', `/holds/${holdId}/confirm`, {
+        headers: { 'Idempotency-Key': key },
+        timeoutMs: 10000,
+      });
+      return data;
+    } catch (err) {
+      lastError = err;
+      if (!(err instanceof ApiError) || !err.retryable || attempt === attempts) break;
+      await sleep(500 * attempt);
+    }
+  }
+  throw lastError;
+}
+
+// ---------------------------------------------------------------- cancel / mine
+
+export async function cancelHold(holdId) {
+  return (await request('POST', `/holds/${holdId}/cancel`)).data;
+}
+
+export async function cancelBooking(bookingId) {
+  return (await request('POST', `/bookings/${bookingId}/cancel`)).data;
+}
+
+export async function myBookings() {
+  return (await request('GET', '/me/bookings')).data;
+}
