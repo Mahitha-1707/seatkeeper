@@ -1,0 +1,261 @@
+# Seatkeeper: event seat booking
+
+Organisers create events (a workshop, for example) with a fixed seat capacity. Signed-in users hold seats for two minutes, then confirm or cancel. The backend guarantees that it never allocates more seats than exist, even when many users book at the same moment on several backend instances.
+
+| Part | Stack | Folder |
+| --- | --- | --- |
+| Database | MySQL 8+ (InnoDB), Flyway migrations | `database/`, `backend/src/main/resources/db/migration/` |
+| Backend | Java 21, Spring Boot 3.5, Spring Web, Spring Security, Spring JDBC, Maven, JUnit 5 | `backend/` |
+| Frontend | React 18 + Vite 5, JavaScript/JSX, plain CSS, npm | `frontend/` |
+
+```
+snovasys/
+├── README.md, PROMPTS.md, Dockerfile, .env.example, .gitignore
+├── database/
+│   ├── 01_create_database_and_user.sql   run once in Workbench as root
+│   ├── 02_verify.sql                     inspection and invariant queries
+│   └── 03_make_organiser.sql             promote a user to organiser
+├── backend/
+│   ├── pom.xml, mvnw, mvnw.cmd, .mvn/wrapper/
+│   └── src/
+│       ├── main/java/com/seatkeeper/
+│       │   ├── SeatkeeperApplication.java
+│       │   ├── auth/      AuthController, AuthService, AuthUser, SecurityConfig,
+│       │   │              TokenAuthenticationFilter, Tokens, OrganiserBootstrap
+│       │   ├── booking/   BookingController, BookingService, EventController, Inventory
+│       │   └── common/    ApiException, GlobalExceptionHandler, SpaWebConfig, Times
+│       ├── main/resources/
+│       │   ├── application.properties
+│       │   └── db/migration/V1__create_schema.sql
+│       └── test/
+│           ├── java/com/seatkeeper/   ConcurrencyIT, ExpiryIT, SecurityIT, support/
+│           └── resources/application-test.properties
+└── frontend/
+    ├── package.json, vite.config.js, index.html, public/favicon.svg
+    └── src/
+        ├── main.jsx, App.jsx, api.js, auth.jsx, clock.js, hooks.js, styles.css
+        ├── components/  Header, Footer, HoldPanel, Notice
+        └── pages/       Login, Signup, Events, CreateEvent, MyBookings, Privacy, Terms, NotFound
+```
+
+## Local ports and startup order
+
+1. **MySQL Server** on `localhost:3306`
+2. **Spring Boot** on `http://localhost:8080` (API under `/api`)
+3. **React (Vite dev server)** on `http://localhost:5173`. Open this URL in the browser. Vite proxies `/api` to port 8080.
+
+---
+
+## 1. MySQL database (MySQL Workbench)
+
+### Connect Workbench to your local server
+1. Open MySQL Workbench. Under **MySQL Connections**, click **+**.
+2. Connection Name: `Local MySQL`. Hostname: `127.0.0.1`. Port: `3306`. Username: `root`.
+3. Click **Store in Vault...** and enter your root password, then **Test Connection**, then **OK**.
+4. Double-click the connection to open a SQL editor.
+
+### Create the databases and the application user
+1. **File > Open SQL Script...** and choose `database/01_create_database_and_user.sql`.
+2. Replace `CHANGE_ME_APP_PASSWORD` with a password of your own. Do not save that edit into Git.
+3. Click the lightning bolt (Execute). The last result shows the grants for `seatbook_app`.
+
+This creates `seatbook` (the app), `seatbook_test` (integration tests only) and the user `seatbook_app@localhost`. Flyway creates the tables when Spring Boot starts. Do not create the tables by hand.
+
+### Migrations
+Flyway migration files live in `backend/src/main/resources/db/migration/` and are named `V<version>__<description>.sql`. To change the schema, add a new file such as `V2__add_event_location.sql`; never edit a migration that has already run. Flyway records applied versions in `flyway_schema_history`.
+
+### Verify (after Spring Boot has started once)
+Open `database/02_verify.sql` and run it. It shows the Flyway history, tables, constraints, users and roles, live seat counts per event, holds with their effective status, bookings and stored confirmations. The two invariant queries at the end (section 9) must return **no rows**.
+
+---
+
+## 2. Spring Boot backend (Spring Tools for Eclipse)
+
+### Import
+1. **File > Import... > Maven > Existing Maven Projects > Next**.
+2. Root Directory: the `backend` folder. Tick `/pom.xml` and click **Finish**. Wait for the dependency download in the bottom-right progress bar.
+
+### Environment variables
+Right-click the project, **Run As > Run Configurations...**, select (or create) **Spring Boot App > seatkeeper-backend**, open the **Environment** tab and add:
+
+| Variable | Required | Example / default |
+| --- | --- | --- |
+| `DB_PASSWORD` | yes | the password you set in step 1 |
+| `DB_USERNAME` | no | `seatbook_app` |
+| `DB_URL` | no | `jdbc:mysql://localhost:3306/seatbook?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&allowPublicKeyRetrieval=true` |
+| `ORGANISER_EMAIL`, `ORGANISER_PASSWORD` | no | creates or promotes a demo organiser at startup |
+| `PORT` | no | `8080` |
+| `DB_POOL_SIZE` | no | `20` |
+| `TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD` | no | tests default to `seatbook_test` and the `DB_*` credentials |
+
+### Run
+Right-click the project, **Run As > Spring Boot App**. The console should show `Successfully applied 1 migration to schema seatbook` (first run only) and `Tomcat started on port 8080`.
+
+Quick check (new PowerShell window):
+```powershell
+Invoke-RestMethod http://localhost:8080/api/health
+```
+Expected: `status : ok`.
+
+From a terminal instead of STS:
+```powershell
+cd backend
+$env:DB_PASSWORD = "your-app-password"
+.\mvnw.cmd spring-boot:run
+```
+
+### Organiser setup for the demo
+Public signup always creates role `USER`. Any `role` field in the signup JSON is ignored. Provision an organiser in one of two ways:
+- **Workbench:** sign up in the app, then run `database/03_make_organiser.sql` with that email. The role is read from MySQL on every request, so it applies immediately.
+- **Startup variables:** set `ORGANISER_EMAIL` and `ORGANISER_PASSWORD` before starting Spring Boot. The account is created as organiser, or promoted if it exists (its password is not changed).
+
+### REST endpoints
+All endpoints except signup, login and health need `Authorization: Bearer <token>`. Errors are JSON: `{"error": "CODE", "message": "..."}`.
+
+| Method | Path | Who | Result |
+| --- | --- | --- | --- |
+| POST | `/api/auth/signup` | anyone | 201 `{token, user}`. Body `{email, password, displayName}` |
+| POST | `/api/auth/login` | anyone | 200 `{token, user}` |
+| POST | `/api/auth/logout` | signed in | 204, token revoked |
+| GET | `/api/auth/me` | signed in | current user and role |
+| GET | `/api/events` | signed in | `{events: [{id, name, capacity, available, createdAt}], serverTime}` |
+| GET | `/api/events/{id}` | signed in | one event with live `available` |
+| POST | `/api/events` | organiser | 201. Body `{name, capacity}`; capacity is a whole number 1 to 100000 and is fixed |
+| POST | `/api/events/{id}/holds` | signed in | 201 `{id, quantity, status, createdAt, expiresAt, serverTime}`; 409 `SOLD_OUT` / `NOT_ENOUGH_SEATS` |
+| POST | `/api/holds/{id}/confirm` | hold owner | header `Idempotency-Key` required. 201 booking; replay returns the same body with `Idempotent-Replayed: true`; 409 `HOLD_EXPIRED` / `HOLD_CANCELLED` / `HOLD_ALREADY_CONFIRMED`; 422 `IDEMPOTENCY_KEY_REUSED` |
+| POST | `/api/holds/{id}/cancel` | hold owner | 200 `{status, seatsReleased, available}`; repeat calls release 0 |
+| POST | `/api/bookings/{id}/cancel` | booking owner | 200 `{status, seatsReleased, available}`; repeat calls release 0 |
+| GET | `/api/me/bookings` | signed in | your own `{holds, bookings, serverTime}` only |
+| GET | `/api/health` | anyone | `{status: "ok"}` |
+
+Another user's hold or booking ID returns 404, the same as an ID that does not exist.
+
+### Example requests (PowerShell, backend on port 8080)
+```powershell
+$base = "http://localhost:8080/api"
+function Post($path, $body, $headers = @{}) {
+  Invoke-RestMethod -Method Post "$base$path" -Headers $headers -ContentType "application/json" -Body ($body | ConvertTo-Json)
+}
+
+# Sign up an organiser-to-be and a regular user
+$org  = Post "/auth/signup" @{ email = "organiser@example.com"; password = "organiser-pass-1"; displayName = "Organiser" }
+$user = Post "/auth/signup" @{ email = "user1@example.com"; password = "user-pass-123"; displayName = "User One" }
+# Promote the organiser: run database/03_make_organiser.sql in Workbench, then:
+$orgH  = @{ Authorization = "Bearer $($org.token)" }
+$userH = @{ Authorization = "Bearer $($user.token)" }
+
+# Log in (returns a fresh token)
+Post "/auth/login" @{ email = "user1@example.com"; password = "user-pass-123" }
+
+# Create an event (organiser only; a regular user gets 403)
+$event = Post "/events" @{ name = "Intro to Spring Boot workshop"; capacity = 30 } $orgH
+
+# Availability
+Invoke-RestMethod "$base/events/$($event.id)" -Headers $userH
+
+# Hold 2 seats
+$hold = Post "/events/$($event.id)/holds" @{ quantity = 2 } $userH
+$hold.expiresAt
+
+# Confirm with an Idempotency-Key, then retry with the same key: same booking, replayed
+$key = [guid]::NewGuid().ToString()
+$booking = Invoke-RestMethod -Method Post "$base/holds/$($hold.id)/confirm" -Headers ($userH + @{ "Idempotency-Key" = $key })
+$again   = Invoke-RestMethod -Method Post "$base/holds/$($hold.id)/confirm" -Headers ($userH + @{ "Idempotency-Key" = $key })
+$booking.bookingId -eq $again.bookingId   # True
+
+# My bookings
+Invoke-RestMethod "$base/me/bookings" -Headers $userH | ConvertTo-Json -Depth 5
+
+# Cancel the booking twice: seatsReleased is 2, then 0
+Invoke-RestMethod -Method Post "$base/bookings/$($booking.bookingId)/cancel" -Headers $userH
+Invoke-RestMethod -Method Post "$base/bookings/$($booking.bookingId)/cancel" -Headers $userH
+
+# Hold and cancel a hold
+$h2 = Post "/events/$($event.id)/holds" @{ quantity = 1 } $userH
+Invoke-RestMethod -Method Post "$base/holds/$($h2.id)/cancel" -Headers $userH
+
+# Unauthenticated: 401
+try { Invoke-RestMethod "$base/events" } catch { $_.Exception.Response.StatusCode.value__ }
+```
+With `curl.exe` the header is sent as `-H "Idempotency-Key: 3f1c..."`.
+
+### MySQL integration tests
+The tests start the real application on a random port, against the real `seatbook_test` MySQL database, and call it over HTTP from many threads. One test also starts a **second application instance** on the same database. A guard fails any test whose database name does not contain `test`.
+
+```powershell
+cd backend
+$env:DB_PASSWORD = "your-app-password"
+.\mvnw.cmd test
+```
+In STS: right-click the project, **Run As > Maven test** (add `DB_PASSWORD` to that run configuration's Environment tab), or right-click a single `*IT.java` class, **Run As > JUnit Test**.
+
+| Test | What it proves |
+| --- | --- |
+| `ConcurrencyIT.twoUsersRaceForTheLastSeat_exactlyOneHoldSucceeds` | 15 rounds of two users racing for 1 seat: exactly one 201, one 409 `SOLD_OUT` |
+| `ConcurrencyIT.concurrentMixedQuantitiesAcrossTwoBackendInstances_neverExceedCapacity` | 40 concurrent holds of 1 to 5 seats on capacity 50, split across two backend instances; accepted ≤ capacity; API = DB availability; every rejected request asked for more than remains; then all holds confirmed concurrently |
+| `ExpiryIT.expiredHoldReleasesSeatsWithoutAnyUserAction` | hold expires with no user action; availability recovers; another user holds the seats; the expired hold cannot be confirmed |
+| `ConcurrencyIT.sameKeyConfirmedConcurrently_returnsOneBookingToEveryCaller` | 12 concurrent confirms with one key: identical responses, one booking; same key on another hold gives 422 |
+| `ExpiryIT.retryWithSameKeyReturnsOriginalBookingAfterTtlAndAfterCancellation` | replay after the hold TTL and after the booking is cancelled returns the original response |
+| `ConcurrencyIT.differentKeysConfirmedConcurrently_createAtMostOneBooking` | 10 keys at once: one booking, nine 409s |
+| `ConcurrencyIT.confirmRacingCancel_exactlyOneWinsAndInventoryReconciles` | 15 rounds of confirm vs cancel: exactly one wins, at most one booking, inventory reconciles |
+| `ConcurrencyIT.repeatedCancellations_releaseSeatsExactlyOnce` | 6 concurrent and then sequential cancels of a hold and of a booking release seats once |
+| `SecurityIT.*` | 401 without a token; signup cannot become organiser; users get 403 on event creation; other users' IDs give 404 and change nothing; My Bookings shows only your rows; logout revokes; password stored as bcrypt; input validation |
+
+`ExpiryIT` sets the hold TTL to 3 seconds for that test class only (`@TestPropertySource`); the app uses 120 seconds. Nothing in the tests edits timestamps to force expiry. See `PROMPTS.md` for the recorded test runs.
+
+---
+
+## 3. React frontend (Visual Studio Code)
+
+1. **File > Open Folder...** and choose the `frontend` folder.
+2. Open a terminal (**Terminal > New Terminal**) and run:
+```powershell
+npm install
+```
+```powershell
+npm run dev
+```
+3. Open **http://localhost:5173**.
+
+`vite.config.js` proxies every `/api` request to `http://localhost:8080`, so the browser only talks to port 5173. Login returns a bearer token which `src/api.js` stores in `localStorage` and sends as `Authorization: Bearer ...` on every request. To proxy to a different backend, set `BACKEND_URL` before `npm run dev`.
+
+Quick check: with Spring Boot running, open http://localhost:5173/signup, create an account, and you should land on the Events page. The footer links to `/privacy` and `/terms`. The browser tab shows the seat favicon.
+
+Production build: `npm run build` writes `frontend/dist/`. The Dockerfile copies it into Spring Boot's `static/` folder so one service serves the UI and the API on the same origin.
+
+---
+
+## End-to-end check
+
+1. Start MySQL, then Spring Boot (STS), then `npm run dev` (VS Code).
+2. **Organiser:** at http://localhost:5173/signup create `organiser@example.com`. In Workbench run `database/03_make_organiser.sql` with that email. Reload the app: **Create event** appears in the header. Create `Intro to Spring Boot workshop`, capacity `30`. Log out.
+3. **Regular user:** sign up as `user1@example.com`. The Events page shows `30 of 30 seats available`.
+4. **Hold:** set Seats to 2 and click **Hold 2 seats**. The count changes to `28 of 30` and a panel shows a 2:00 countdown.
+5. **Confirm:** click **Confirm 2 seats**. A message shows the booking number.
+6. **Verify in the UI:** open **My bookings**: the booking is listed as Confirmed with 2 seats. Events still shows `28 of 30`.
+7. **Verify in Workbench:** run `database/02_verify.sql`. Section 5 shows the event with `seats_booked = 2`, `available = 28`; section 7 lists the booking; section 8 the stored confirmation; section 9 returns no rows.
+8. Optional: hold 1 seat and wait 2 minutes. The countdown ends, the message says the hold expired, and availability returns to 28 without any action.
+
+---
+
+## Guarantees G1 to G5
+
+**G1. Never oversell.** Every inventory mutation (hold, confirm, cancel hold, cancel booking) runs in a Spring `TransactionTemplate` with `ISOLATION_READ_COMMITTED` (`BookingService`). Its first database action is `SELECT id, name, capacity FROM events WHERE id = ? FOR UPDATE` (`Inventory.lockEvent`). InnoDB grants that exclusive row lock to one transaction at a time and keeps it until commit or rollback, so competing requests for one event run one after another. Because the lock lives in MySQL, this also holds across separate backend instances (tested with two instances). After the lock the transaction re-reads the hold or booking row it acts on and recomputes availability from committed data. A hold is inserted only if `quantity <= available`.
+
+**G2. Expired holds release seats (lazy expiry).** There is no background job. A hold counts only while `status = 'HELD' AND expires_at > <cutoff>`. The list and detail endpoints use `UTC_TIMESTAMP(6)` inside the single availability statement. Mutations read `SELECT UTC_TIMESTAMP(6)` in a separate statement after acquiring the event lock, and use that value for availability, for the new hold's `expires_at` (now + 120 s), and for the confirm deadline check. A request that waited on the lock past the deadline therefore cannot confirm. All timestamps are `DATETIME(6)` in UTC, and the JDBC session is pinned to UTC. An abandoned hold stops counting the instant its time passes.
+
+**G3. Confirm is idempotent.** The `confirmations` table stores `user_id`, `idempotency_key`, `hold_id`, `booking_id`, and the exact response status and body, with `UNIQUE (user_id, idempotency_key)`. `bookings` has a separate `UNIQUE (hold_id)`. In one transaction: check ownership, look for a stored result (replay it, or 422 if the key belongs to another hold), lock the event, check again, then check the lifecycle, flip the hold to `CONFIRMED`, insert the booking, and insert the confirmation. Replays are checked before lifecycle state, so a retry returns the original 201 body even after the hold's TTL or after the booking was cancelled. If two transactions collide on a unique key, the loser's transaction is rolled back and the result is resolved from the committed row in a new transaction. The frontend creates one key per hold, keeps it in `sessionStorage`, and reuses it for automatic retries after timeouts and for manual retries.
+
+**G4. Ownership on the server.** The user comes from the bearer token, looked up in MySQL on every request (`TokenAuthenticationFilter`); the role is never read from the client. Confirm and cancel check `user_id = me` before acting, and another user's IDs return 404 with no change. `/api/me/bookings` filters by `user_id = me`. Event creation requires `ROLE_ORGANISER`. `SecurityIT` checks all of this with direct API calls.
+
+**G5. Inventory reconciles.** `available = capacity - SUM(quantity) of unexpired HELD holds - SUM(quantity) of CONFIRMED bookings`, computed by one SQL statement with one cutoff (`Inventory.AVAILABLE_AT_CUTOFF`, `EventController.LIST_SQL`). The hold-to-booking switch happens in one transaction, so a seat is never counted as both or as neither. Cancels use guarded updates (`... WHERE status = 'HELD'` / `'CONFIRMED'`) under the event lock, so repeats release 0 seats. Tests compare API availability with an independent SQL recomputation.
+
+## Security notes
+- Passwords: bcrypt (cost 10) via Spring Security's `BCryptPasswordEncoder`; 8 to 72 characters.
+- Tokens: 256-bit random, only the SHA-256 hash stored, 12-hour expiry, revoked on logout. No cookies, so no CSRF exposure.
+- Responses carry a strict Content-Security-Policy, `frame-ancestors 'none'` and `Referrer-Policy: same-origin`.
+- Secrets come only from environment variables. `.env` files are git-ignored; `.env.example` lists the names.
+- Not yet implemented: login rate limiting and email verification.
+
+## Deployment
+The app is one container (`Dockerfile`): build the frontend, copy it into Spring Boot's static resources, run the jar. It needs a managed MySQL 8 database and the `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` variables (use `sslMode=REQUIRED` in `DB_URL` for a remote database). Put it behind an HTTPS host or proxy; `server.forward-headers-strategy=framework` is set. Current launch status is recorded in `PROMPTS.md`.
