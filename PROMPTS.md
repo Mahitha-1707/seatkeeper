@@ -93,6 +93,7 @@ Staging, with verification switched on (`EMAIL_VERIFICATION_ENABLED=true`, Resen
 - Signup for an address that already had a staging account sent the "you already have an account" email (SENT in 4 s) and showed the same screen as a new signup.
 - Signup for a new address: code email SENT in 8 s, first attempt; the code from the inbox was accepted in the browser, the password step created the account and signed in; the user row has `email_verified_at` set and the challenge is consumed after 1 attempt.
 - The old one-step `POST /api/auth/signup` now returns 403 `VERIFICATION_REQUIRED`.
+- Smoke test updated for verification mode. It reads `/api/auth/config`; with verification on it logs in with long-lived smoke accounts (`smoke-a`, `smoke-b`, `smoke-org` at `seatkeeper-smoke.test`; passwords only in a local file outside the repo) instead of signing up, checks that one-step signup returns 403 and that `/signup/start` rejects a malformed email with 400, and never starts a real signup, so no code email goes to a made-up address. It first cancels any hold or booking an aborted run left on those accounts. Staging accounts were inserted with bcrypt hashes; production accounts were created through the one-step signup while verification was still off there. Results: staging (verification on) 29 of 29, production (verification off) 24 of 24.
 - The Resend key and HMAC key were visible unmasked in a Render screenshot during setup, so they are in my local session transcript; the staging Resend key is to be replaced.
 
 ## Where the AI output was wrong or incomplete
