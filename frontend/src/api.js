@@ -128,17 +128,8 @@ export async function listEvents() {
   return (await request('GET', '/events')).data;
 }
 
-export async function getEvent(id) {
-  return (await request('GET', `/events/${id}`)).data;
-}
-
-/** payload: { name, capacity, startsAt (ISO UTC or null), venue, online, description } */
-export async function createEvent(payload) {
-  return (await request('POST', '/events', { body: payload })).data;
-}
-
-export async function organiserEvents() {
-  return (await request('GET', '/organiser/events')).data;
+export async function createEvent(name, capacity) {
+  return (await request('POST', '/events', { body: { name, capacity } })).data;
 }
 
 export async function holdSeats(eventId, quantity) {

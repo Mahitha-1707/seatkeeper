@@ -36,7 +36,6 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/auth/signup", "/api/auth/login").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/events").hasRole(AuthUser.ROLE_ORGANISER)
-                .requestMatchers("/api/organiser/**").hasRole(AuthUser.ROLE_ORGANISER)
                 .requestMatchers("/api/**").authenticated()
                 // Static frontend files and SPA routes.
                 .anyRequest().permitAll())

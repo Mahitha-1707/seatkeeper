@@ -317,8 +317,7 @@ public class BookingService {
                         Times.utc(rs.getObject("expires_at", LocalDateTime.class)), Times.utc(now)),
                 now, me.id());
         List<Map<String, Object>> bookings = jdbc.query("""
-                SELECT b.id, b.hold_id, b.event_id, e.name, e.starts_at, e.venue, e.is_online,
-                       b.quantity, b.status, b.created_at, b.cancelled_at
+                SELECT b.id, b.hold_id, b.event_id, e.name, b.quantity, b.status, b.created_at, b.cancelled_at
                 FROM bookings b JOIN events e ON e.id = b.event_id
                 WHERE b.user_id = ?
                 ORDER BY b.created_at DESC, b.id DESC
@@ -330,14 +329,6 @@ public class BookingService {
                     m.put("holdId", rs.getLong("hold_id"));
                     m.put("eventId", rs.getLong("event_id"));
                     m.put("eventName", rs.getString("name"));
-                    Instant startsAt = Times.utc(rs.getObject("starts_at", LocalDateTime.class));
-                    if (startsAt != null) {
-                        m.put("startsAt", startsAt);
-                    }
-                    if (rs.getString("venue") != null) {
-                        m.put("venue", rs.getString("venue"));
-                    }
-                    m.put("online", rs.getBoolean("is_online"));
                     m.put("quantity", rs.getInt("quantity"));
                     m.put("status", rs.getString("status"));
                     m.put("createdAt", Times.utc(rs.getObject("created_at", LocalDateTime.class)));

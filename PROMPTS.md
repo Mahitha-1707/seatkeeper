@@ -42,6 +42,13 @@ What was done first: baseline run (15/15 tests, frontend build, live domain chec
 
 Problem caught during browser testing: the "Forgot password?" link sat between the email and password fields, so keyboard users tabbed through it mid-form. Moved below the password field; re-checked tab order.
 
+### 7. Compliance brief for the Snovasys challenge (29 Nov 2026)
+I gave a stricter brief with a fixed priority: pass the four hard gates on real MySQL first, then verify the deployment and deliverables, then UI and verified email signup, then extras. It also requires small reviewable commits, staging before production, and a backup and tested restore before migrating production data.
+
+Where the AI went wrong: before this brief it had built the UI first, put it in one large commit, and pushed it straight to production (`1997df8`) without staging or a confirmed backup. Its rewrite of My Bookings also dropped the list of expired and cancelled holds. When I asked whether the work complied, it listed these gaps itself.
+
+Correction: production rolled back to the previous release, keeping only the additive `V2__event_details.sql` file so the repository matches any database where V2 already ran. Before pushing the rollback, the pre-Phase-1 code's full suite was run against a database already at V2: 15/15 passed and Flyway reported "Successfully validated 2 migrations", so the old release starts cleanly whether or not production ran V2. The Phase 1 UI stays on branch `upgrade/phase-1-ui` and will return through staging after the hard-gate work, with the My Bookings regression fixed.
+
 ## Where the AI output was wrong or incomplete
 
 | # | What was wrong | How it came to light | Fix | How it was verified |
