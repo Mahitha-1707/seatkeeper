@@ -49,6 +49,14 @@ Where the AI went wrong: before this brief it had built the UI first, put it in 
 
 Correction: production rolled back to the previous release, keeping only the additive `V2__event_details.sql` file so the repository matches any database where V2 already ran. Before pushing the rollback, the pre-Phase-1 code's full suite was run against a database already at V2: 15/15 passed and Flyway reported "Successfully validated 2 migrations", so the old release starts cleanly whether or not production ran V2. The Phase 1 UI stays on branch `upgrade/phase-1-ui` and will return through staging after the hard-gate work, with the My Bookings regression fixed.
 
+Hard-gate work on branch `gates/hardening`, one commit per item:
+- `70b0b01` G2: V3 `EXPIRED` status and a lock-safe cleanup worker (`HoldExpiryWorker`).
+- `dcf3560` G1: bounded deadlock retry, 100-vs-10 and mixed-load tests with a MySQL invariant sampler.
+- `110bcbb` G3: V4 request fingerprint and operation scope for idempotency records.
+- `b268816` Fairness limits (10 seats per hold, one active hold per user per event) and V5 draft/publish lifecycle.
+- `dedeac2` ESLint, react-router security upgrade, open-redirect guard.
+Design and policy: `docs/BOOKING.md`.
+
 ## Where the AI output was wrong or incomplete
 
 | # | What was wrong | How it came to light | Fix | How it was verified |
@@ -59,6 +67,9 @@ Correction: production rolled back to the previous release, keeping only the add
 | 4 | The two-instance concurrency test set the second app's port with `SpringApplicationBuilder.properties("server.port=0")`. Those are low-priority defaults, overridden by `server.port=${PORT:8080}`, so it tried port 8080. | My test run 1 failed with `PortInUseException` because my STS copy of the app was on 8080. I pasted the output. | Pass the port as a command-line argument, `.run("--server.port=0")`, which outranks `application.properties`. | Run 2: `ConcurrencyIT` 6/6 passed with my STS app still on 8080. |
 | 5 | `ExpiryIT` used a 3-second hold TTL, too short for a slow moment on my machine. A hold expired before the next assertion. | Run 2 failed: `expected: 0L but was: 2L` at `ExpiryIT.java:47`. The booking logic was right; the test window was too tight. | Test TTL raised to 10 s (`ExpiryIT.TTL_SECONDS`), sleeps are TTL + 1 s. Production TTL stays 120 s. | Runs 3, 4 and 5: `ExpiryIT` 3/3 passed. |
 | 6 | The hold capacity check was a Java `if` inside the row lock, which the official G1 wording rules out. | My review against the official problem statement (prompt 5). | Conditional `INSERT ... SELECT` so MySQL decides. | Run 5: 15/15 passed. |
+| 7 | Making new events DRAFT by default (needed for the publish flow) would have silently broken the current UI: its Create event form has no publish step, so an organiser's new event would never appear. | Caught in review before committing `b268816`. | The current form sends `publish: true`; the redesigned UI will add a real Publish action. | `npm run build` passed; `PublishIT` covers both create paths. The form itself was not re-tested in a browser on this branch. |
+| 8 | The one-active-hold limit changed an assumption in an existing test: `SecurityIT` held twice on the same event for one user. | First reasoning pass over the existing tests before running them. | Test reordered to confirm the first hold before taking the second. | Full suite 34/34 (run G4 below). |
+| 9 | The router version chosen at the start, `react-router-dom` 6.28.0, has high-severity advisories (GHSA-2w69-qvjg-hvjx, GHSA-2j2x-hqr9-3h42). | The new CI step `npm audit --omit=dev --audit-level=high`, run locally. | Upgraded to 6.30.6 (same major). The remaining moderate open-redirect advisory (GHSA-wrjc-x8rr-h8h6, fix only in v7) applies to the post-login return path, so `safeReturnPath` now accepts only plain same-site paths. | `npm audit` shows no high or critical issues; 8 return-path cases pass (`//evil.com`, `/\evil.com`, `https://...` and encoded forms fall back to `/events`); lint and build pass. |
 
 ## Manual check
 
@@ -94,6 +105,11 @@ Checked from a script against the live Vercel URL, with throwaway `example.test`
 | U0 | 29 Nov 2026 | `Tests run: 15, Failures: 0, Errors: 0` BUILD SUCCESS | Baseline on `main` before changes |
 | U1 | 29 Nov 2026 | `Tests run: 17, Failures: 0, Errors: 0` BUILD SUCCESS | V2 migrated `seatbook_test`; new `EventDetailsIT` |
 | U2 | 29 Nov 2026 | `Tests run: 17, Failures: 0, Errors: 0` BUILD SUCCESS | After adding event dates to My Bookings |
+| R1 | 29 Nov 2026 | `Tests run: 15, Failures: 0, Errors: 0` BUILD SUCCESS | Pre-Phase-1 code (`899c132`) against a database already at V2, before pushing the rollback |
+| G1 | 29 Nov 2026 | `Tests run: 18, Failures: 0, Errors: 0` BUILD SUCCESS (3:18) | After G2 commit; V3 migrated; DeadlineIT outcomes confirmed=6 expired=1 |
+| G2 | 29 Nov 2026 | `Tests run: 5, Failures: 0, Errors: 0` BUILD SUCCESS | `LoadIT` + `InventoryTransactionsTest`: 100v10 granted 10, SOLD_OUT 90, sampler max used 10 over 152 samples; mixed load max used 30 of 30 over 1075 samples |
+| G3 | 29 Nov 2026 | `Tests run: 12, Failures: 0, Errors: 0` BUILD SUCCESS | `IdempotencyIT`, `ConcurrencyIT`, `ExpiryIT` after V4 (backfill checked on all existing rows) |
+| G4 | 29 Nov 2026 | `Tests run: 34, Failures: 0, Errors: 0, Skipped: 0` BUILD SUCCESS (4:42) | Full suite after fairness and publish; V5 migrated |
 
 ## Launch status
 
