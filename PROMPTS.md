@@ -142,6 +142,14 @@ I approved promoting the staging-verified build. `main` fast-forwarded from `aeb
 - Smoke test on https://seatkeeper.orbitqo.in: 23 of 23 checks passed (UI and CSP, SPA deep link, 401 without token, USER role on signup, 403 on event creation, hold with 120 s TTL, availability 20 to 18, duplicate and over-limit holds refused, cross-user confirm/cancel/booking denied with inventory unchanged, idempotent replay, 409 on a new key, My Bookings isolation, cancel releases 2 then 0, availability back to 20).
 - Throwaway accounts created by these checks are named `prod-check-...@example.test` and `smoke-...@example.test`.
 
+## Production release: UI redesign (29 Nov 2026)
+
+I approved promoting the redesign. `main` fast-forwarded from `d7be9af` to `ad50c8b`. No database migration in this release.
+- The new UI (title "SeatKeeper by OrbitQo") was served within seconds of the push; the backend with search and attendee endpoints within 28 s.
+- Production smoke test: 23 of 23 passed (same checks as the previous release; availability back to 20 afterwards).
+- New endpoints in production: event list returns `total`; search "spring" finds the workshop; an attendee gets 403 on the attendee list; `size=99` gets 400.
+- Browser on https://seatkeeper.orbitqo.in: signup through the new form landed on Events; events list and event page render; no horizontal scroll at 360 px; no console errors under the Content-Security-Policy.
+
 ## Launch status
 
-Live at https://seatkeeper.orbitqo.in with the hard-gate release. Still pending: the redesigned UI (on `upgrade/phase-1-ui`, to be rebuilt on this release), verified email signup (needs an email provider and DNS records), owner details for the Privacy and Terms pages, a separate least-privilege production database user, rotating the Aiven admin password, making the repository public at the deadline, and the submission form.
+Live at https://seatkeeper.orbitqo.in with the hard-gate release and the redesigned UI. Still pending: verified email signup and password reset by email (needs an email provider and DNS records), owner details for the Privacy, Terms and Support pages, a separate least-privilege production database user, rotating the Aiven admin password, making the repository public at the deadline, and the submission form.
