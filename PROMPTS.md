@@ -88,6 +88,12 @@ Blocker, recorded on purpose: there is no email provider account or SMTP key yet
 ### 11. Email provider (29 Nov 2026)
 "set up the email provider for OTP". I chose Resend (free tier, SMTP). I created the account and the sending domain `otp-notify.orbitqo.in` myself; Resend added its DNS records at GoDaddy. I created a sending-only API key and kept it out of the repository and the chat.
 Real delivery test from this computer through `smtp.resend.com:2587`: signup start for a Gmail address, outbox row SENT after 21 s on the first attempt, the code arrived and `/api/auth/signup/verify` accepted it.
+The test email landed in the Gmail inbox, not spam.
+Staging, with verification switched on (`EMAIL_VERIFICATION_ENABLED=true`, Resend over port 2587 from Render):
+- Signup for an address that already had a staging account sent the "you already have an account" email (SENT in 4 s) and showed the same screen as a new signup.
+- Signup for a new address: code email SENT in 8 s, first attempt; the code from the inbox was accepted in the browser, the password step created the account and signed in; the user row has `email_verified_at` set and the challenge is consumed after 1 attempt.
+- The old one-step `POST /api/auth/signup` now returns 403 `VERIFICATION_REQUIRED`.
+- The Resend key and HMAC key were visible unmasked in a Render screenshot during setup, so they are in my local session transcript; the staging Resend key is to be replaced.
 
 ## Where the AI output was wrong or incomplete
 
