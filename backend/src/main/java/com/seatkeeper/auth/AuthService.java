@@ -25,12 +25,16 @@ public class AuthService {
     private final int tokenTtlHours;
     /** Compared against when the email is unknown, so login timing does not reveal accounts. */
     private final String dummyHash;
+    /** When email verification is on, accounts can only be created through the verified OTP flow. */
+    private final boolean emailVerificationRequired;
 
     public AuthService(JdbcTemplate jdbc, PasswordEncoder encoder,
-                       @Value("${app.auth.token-ttl-hours:12}") int tokenTtlHours) {
+                       @Value("${app.auth.token-ttl-hours:12}") int tokenTtlHours,
+                       @Value("${app.otp.enabled:false}") boolean emailVerificationRequired) {
         this.jdbc = jdbc;
         this.encoder = encoder;
         this.tokenTtlHours = tokenTtlHours;
+        this.emailVerificationRequired = emailVerificationRequired;
         this.dummyHash = encoder.encode("not-a-real-password-" + Tokens.newToken());
     }
 
@@ -40,6 +44,10 @@ public class AuthService {
     /** Every new account gets role USER. The request has no role field and none is read. */
     @Transactional
     public Session signup(String rawEmail, String password, String rawDisplayName) {
+        if (emailVerificationRequired) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "VERIFICATION_REQUIRED",
+                    "Sign up with a verification code: POST /api/auth/signup/start.");
+        }
         String email = normaliseEmail(rawEmail);
         validatePassword(password);
         String displayName = rawDisplayName == null || rawDisplayName.isBlank()
@@ -80,7 +88,7 @@ public class AuthService {
         }
     }
 
-    private String issueToken(long userId) {
+    String issueToken(long userId) {
         String token = Tokens.newToken();
         LocalDateTime now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class);
         jdbc.update("INSERT INTO auth_tokens (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
