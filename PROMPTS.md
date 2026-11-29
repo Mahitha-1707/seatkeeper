@@ -159,6 +159,14 @@ I approved promoting the redesign. `main` fast-forwarded from `d7be9af` to `ad50
 - New endpoints in production: event list returns `total`; search "spring" finds the workshop; an attendee gets 403 on the attendee list; `size=99` gets 400.
 - Browser on https://seatkeeper.orbitqo.in: signup through the new form landed on Events; events list and event page render; no horizontal scroll at 360 px; no console errors under the Content-Security-Policy.
 
+## Production release: email verification code, switched off (29 Nov 2026)
+
+I approved promoting it. `main` fast-forwarded from `1e0365a` to `caeb42d`.
+- Render log: `Successfully applied 1 migration to schema defaultdb, now at version v7`. Backend live about 150 s after the push; Vercel served the new bundle.
+- `/api/auth/config` returns `emailVerification: false`; `/api/auth/signup/start` returns 404; the signup page shows the one-step form.
+- Production smoke test: 23 of 23 passed (availability back to 20 afterwards).
+- No fresh dump was taken before this migration: V7 only adds a column and new tables, the previous release ignores them, and Aiven's daily backup is in place.
+
 ## Launch status
 
 Live at https://seatkeeper.orbitqo.in with the hard-gate release and the redesigned UI. Verified email signup is built and tested but switched off (see prompt 10). Still pending: an email provider and DNS records so verification can be switched on, password reset by email, owner details for the Privacy, Terms and Support pages, a separate least-privilege production database user, rotating the Aiven admin password, making the repository public at the deadline, and the submission form.
