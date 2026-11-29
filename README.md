@@ -259,7 +259,9 @@ Production build: `npm run build` writes `frontend/dist/`. The Dockerfile copies
 
 ## Deployment
 
-Live: **https://seatkeeper-nine.vercel.app**
+Live: **https://seatkeeper.orbitqo.in** (custom domain, HTTPS; `https://seatkeeper-nine.vercel.app` also works)
+
+Staging: **https://seatkeeper-staging.onrender.com** (Render free web service built from the repo-root `Dockerfile` on branch `gates/hardening`, UI and API on one origin, database `seatkeeper_staging` in the same Aiven MySQL service with its own users). Releases are verified on staging before `main` is updated.
 
 | Part | Host | Config |
 | --- | --- | --- |
@@ -271,4 +273,36 @@ Backend environment variables on Render: `DB_URL` (`jdbc:mysql://<host>:<port>/d
 
 To deploy your own copy: create the MySQL database, create the Render service from `backend/` with those variables, then point `destination` in `frontend/vercel.json` at your Render URL and import `frontend/` into Vercel. The free Render plan sleeps after about 15 idle minutes; a 10-minute uptime ping on `/api/health` keeps it awake.
 
-The root `Dockerfile` is an alternative single-container build (frontend served by Spring Boot); it has not been built in this environment.
+
+### Database migrations
+
+Flyway runs on every backend start. On the first start against an empty database it creates `flyway_schema_history`, then applies every file in `backend/src/main/resources/db/migration` in version order:
+
+| Version | Change | Compatible with the previous release |
+| --- | --- | --- |
+| V1 | Core schema | n/a |
+| V2 | Optional event details (date, venue, online, description) | yes, additive |
+| V3 | Hold status `EXPIRED`, index for the cleanup worker | yes |
+| V4 | Idempotency `operation` and `request_hash`, unique (user, operation, key) | yes after V6 |
+| V5 | Event `status` DRAFT/PUBLISHED (default PUBLISHED) | yes, default keeps old inserts visible |
+| V6 | `request_hash` nullable so the previous release can still confirm | yes (tested in `RollbackCompatibilityIT`) |
+
+Confirm what ran, in MySQL Workbench or any client:
+```sql
+SELECT installed_rank, version, description, installed_by, success
+FROM flyway_schema_history ORDER BY installed_rank;
+```
+The backend log also prints `Successfully applied N migrations to schema ..., now at version vN`.
+
+Least privilege: set `FLYWAY_DB_USERNAME`/`FLYWAY_DB_PASSWORD` to a user with schema rights, and `DB_USERNAME`/`DB_PASSWORD` to a user with only `SELECT, INSERT, UPDATE, DELETE`. Staging runs this way (`sk_staging_migrator`, `sk_staging_app`). Production currently uses one admin user for both; creating a separate production app user is a pending task.
+
+### Release and rollback
+1. Push to `gates/hardening`; CI runs and staging redeploys. Check `/api/health` and run the smoke test against staging.
+2. Fast-forward `main` to the verified commit and push. Render (backend, root `backend/`) and Vercel (frontend, root `frontend/`) deploy `main`.
+3. Smoke test https://seatkeeper.orbitqo.in.
+4. Rollback: revert `main` to the previous commit and push. Migrations are kept compatible with the previous release, so no database restore is needed.
+
+### Backups and restore
+Aiven takes a full backup daily (Developer plan; forking is not available on this plan). The restore procedure was tested on 29 Nov 2026: `mysqldump --single-transaction --set-gtid-purged=OFF --no-tablespaces` of production, restored into `seatkeeper_staging` by feeding the file to `mysql` on stdin, then row counts compared per table (all 7 matched).
+
+The root `Dockerfile` builds a single container (frontend served by Spring Boot). It is what staging runs.

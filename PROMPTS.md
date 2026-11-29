@@ -125,6 +125,14 @@ Checked from a script against the live Vercel URL, with throwaway `example.test`
 | G3 | 29 Nov 2026 | `Tests run: 12, Failures: 0, Errors: 0` BUILD SUCCESS | `IdempotencyIT`, `ConcurrencyIT`, `ExpiryIT` after V4 (backfill checked on all existing rows) |
 | G4 | 29 Nov 2026 | `Tests run: 34, Failures: 0, Errors: 0, Skipped: 0` BUILD SUCCESS (4:42) | Full suite after fairness and publish; V5 migrated |
 
+## Production release (29 Nov 2026)
+
+I approved promoting the staging-verified build. `main` fast-forwarded from `aeb6e71` to `425ae2c` and pushed.
+- Vercel: production deployment `425ae2c` Ready; the live bundle contains the new code (publish on create, return-path guard).
+- Render: log line `Successfully applied 4 migrations to schema defaultdb, now at version v6`; the cleanup worker then logged `hold_expiry_sweep expired_holds=1 events=1`.
+- Smoke test on https://seatkeeper.orbitqo.in: 23 of 23 checks passed (UI and CSP, SPA deep link, 401 without token, USER role on signup, 403 on event creation, hold with 120 s TTL, availability 20 to 18, duplicate and over-limit holds refused, cross-user confirm/cancel/booking denied with inventory unchanged, idempotent replay, 409 on a new key, My Bookings isolation, cancel releases 2 then 0, availability back to 20).
+- Throwaway accounts created by these checks are named `prod-check-...@example.test` and `smoke-...@example.test`.
+
 ## Launch status
 
-Live at https://seatkeeper-nine.vercel.app. Not yet done: custom domain over HTTPS, owner details on the Privacy and Terms pages, and the submission form.
+Live at https://seatkeeper.orbitqo.in with the hard-gate release. Still pending: the redesigned UI (on `upgrade/phase-1-ui`, to be rebuilt on this release), verified email signup (needs an email provider and DNS records), owner details for the Privacy and Terms pages, a separate least-privilege production database user, rotating the Aiven admin password, making the repository public at the deadline, and the submission form.
