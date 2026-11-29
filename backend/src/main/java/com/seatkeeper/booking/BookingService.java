@@ -15,9 +15,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -37,20 +34,17 @@ public class BookingService {
 
     private final JdbcTemplate jdbc;
     private final Inventory inventory;
-    private final TransactionTemplate tx;
+    private final InventoryTransactions tx;
     private final ObjectMapper json;
     private final int holdTtlSeconds;
 
-    public BookingService(JdbcTemplate jdbc, Inventory inventory, PlatformTransactionManager txManager,
+    public BookingService(JdbcTemplate jdbc, Inventory inventory, InventoryTransactions tx,
                           ObjectMapper json, @Value("${app.hold-ttl-seconds:120}") int holdTtlSeconds) {
         this.jdbc = jdbc;
         this.inventory = inventory;
         this.json = json;
         this.holdTtlSeconds = holdTtlSeconds;
-        this.tx = new TransactionTemplate(txManager);
-        this.tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-        this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        this.tx.setTimeout(30);
+        this.tx = tx;
     }
 
     // ------------------------------------------------------------------ rows
@@ -83,7 +77,7 @@ public class BookingService {
         if (quantity == null || quantity < 1) {
             throw ApiException.badRequest("INVALID_QUANTITY", "Choose at least 1 seat.");
         }
-        return tx.execute(status -> {
+        return tx.run(() -> {
             Inventory.LockedEvent event = inventory.lockEvent(eventId)
                     .orElseThrow(() -> ApiException.notFound("EVENT_NOT_FOUND", "Event not found."));
             if (quantity > event.capacity()) {
@@ -142,11 +136,11 @@ public class BookingService {
                     "Idempotency-Key must be 8 to 100 characters: letters, digits, '.', '_', ':' or '-'.");
         }
         try {
-            return tx.execute(status -> confirmInTransaction(me, holdId, idempotencyKey));
+            return tx.run(() -> confirmInTransaction(me, holdId, idempotencyKey));
         } catch (DuplicateKeyException race) {
             // A concurrent request committed first and this transaction has been rolled back.
             // Resolve from the committed record in a fresh transaction.
-            return tx.execute(status -> {
+            return tx.run(() -> {
                 Optional<StoredConfirmation> stored = findConfirmation(me.id(), idempotencyKey);
                 if (stored.isPresent()) {
                     return replayOrReject(stored.get(), holdId);
@@ -185,6 +179,9 @@ public class BookingService {
                     "This hold has already been confirmed.");
             case "CANCELLED" -> throw ApiException.conflict("HOLD_CANCELLED",
                     "This hold was cancelled. Hold seats again to book.");
+            case "EXPIRED" -> throw new ApiException(HttpStatus.CONFLICT, "HOLD_EXPIRED",
+                    "This hold expired and its seats were released. Hold seats again to book.",
+                    Map.of("expiredAt", Times.utc(hold.expiresAt())));
             default -> {
                 if (!hold.expiresAt().isAfter(now)) {
                     throw new ApiException(HttpStatus.CONFLICT, "HOLD_EXPIRED",
@@ -246,7 +243,7 @@ public class BookingService {
     // ------------------------------------------------------------------ cancel
 
     public CancelResult cancelHold(AuthUser me, long holdId) {
-        return tx.execute(status -> {
+        return tx.run(() -> {
             HoldRow initial = findHold(holdId, false)
                     .filter(h -> h.userId() == me.id())
                     .orElseThrow(() -> ApiException.notFound("HOLD_NOT_FOUND", "Hold not found."));
@@ -260,6 +257,7 @@ public class BookingService {
                 case "CONFIRMED" -> throw ApiException.conflict("HOLD_ALREADY_CONFIRMED",
                         "This hold is now a booking. Cancel the booking instead.");
                 case "CANCELLED" -> effective = "CANCELLED"; // repeat: nothing to release
+                case "EXPIRED" -> effective = "EXPIRED"; // already released by expiry
                 default -> {
                     if (hold.expiresAt().isAfter(now)) {
                         // Guarded UPDATE: releases seats at most once.
@@ -278,7 +276,7 @@ public class BookingService {
     }
 
     public CancelResult cancelBooking(AuthUser me, long bookingId) {
-        return tx.execute(status -> {
+        return tx.run(() -> {
             BookingRow initial = findBooking(bookingId, false)
                     .filter(b -> b.userId() == me.id())
                     .orElseThrow(() -> ApiException.notFound("BOOKING_NOT_FOUND", "Booking not found."));
