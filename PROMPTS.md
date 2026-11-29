@@ -57,6 +57,18 @@ Hard-gate work on branch `gates/hardening`, one commit per item:
 - `dedeac2` ESLint, react-router security upgrade, open-redirect guard.
 Design and policy: `docs/BOOKING.md`.
 
+### 8. Staging, restore test and promotion (29 Nov 2026)
+I connected Claude in Chrome and asked for the pending work to be finished, with my approval for anything sensitive. I chose to keep staging on MySQL in the existing Aiven service (Supabase is PostgreSQL only).
+
+- CI on GitHub for `gates/hardening` (`39851af`): frontend lint/build/audit, backend tests on MySQL 8.0 (2m 49s), gitleaks "No leaks detected". All passed.
+- Production database: Aiven MySQL 8.4.11, Developer plan on trial credit, daily full backups (28 and 29 Nov). Forking is not available on this plan, so the restore test used a logical dump.
+- Staging: database `seatkeeper_staging` in the same service, with two users: `sk_staging_migrator` (schema rights on staging only) and `sk_staging_app` (SELECT/INSERT/UPDATE/DELETE on staging only). Copied login tokens were deleted from staging.
+- Restore test: production dumped with mysqldump and restored into staging as the migrator user. Row counts matched on all 7 tables (users 9, events 1, holds 5, bookings 4, confirmations 4, auth_tokens 9, flyway_schema_history 2). The dump file was deleted.
+- Upgrade test: the staging service (Render, free, `gates/hardening`, root Dockerfile, same-origin UI and API) applied V3, V4 and V5 to that copy, installed by `sk_staging_migrator`. Data preserved; all confirmations got fingerprints.
+- Smoke test on https://seatkeeper-staging.onrender.com: 27 of 27 checks passed (UI and CSP, SPA deep link, 401, roles, draft/publish, hold with 120 s TTL, duplicate and over-limit holds refused, cross-user confirm/cancel/booking denied with inventory unchanged, idempotent replay, 409 on a new key, My Bookings isolation, cancel releases 2 then 0). The cleanup worker marked the expired hold EXPIRED on its own.
+
+Problems hit along the way, all in my tooling rather than the app: the clipboard copy only worked when I clicked it myself (the extension's clicks cannot write to the Windows clipboard); one DNS lookup to Aiven failed once and the script stopped safely; the first restore failed because the MySQL client does not run `source <file>` inside `-e` (fixed by feeding the file on stdin), and that script had hidden the error message, so it now prints errors; a smoke-test check used PowerShell's read-only `$home` variable. Render's form preselected a $7/month plan and Aiven's a $220/month plan; both were changed or cancelled before anything was created.
+
 ## Where the AI output was wrong or incomplete
 
 | # | What was wrong | How it came to light | Fix | How it was verified |
