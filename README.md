@@ -114,7 +114,12 @@ All endpoints except signup, login and health need `Authorization: Bearer <token
 
 | Method | Path | Who | Result |
 | --- | --- | --- | --- |
-| POST | `/api/auth/signup` | anyone | 201 `{token, user}`. Body `{email, password, displayName}` |
+| POST | `/api/auth/signup` | anyone | 201 `{token, user}`. Body `{email, password, displayName}`. 403 `VERIFICATION_REQUIRED` when email verification is on |
+| GET | `/api/auth/config` | anyone | `{emailVerification}`: which signup flow the UI shows |
+| POST | `/api/auth/signup/start` | anyone | 202 `{challengeId, maskedEmail, expiresAt, resendAvailableAt, serverTime}`. Body `{displayName, email}`. Emails a 6-digit code |
+| POST | `/api/auth/signup/resend` | anyone | 202, same shape. Body `{challengeId}`. New code; the old one stops working. 429 `RESEND_COOLDOWN` / `RATE_LIMITED` |
+| POST | `/api/auth/signup/verify` | anyone | 200 `{enrollmentToken, maskedEmail, displayName, expiresAt}`. Body `{challengeId, code}`. 400 `INVALID_CODE` with `attemptsLeft`; 410 `CODE_EXPIRED`; 429 `TOO_MANY_ATTEMPTS` |
+| POST | `/api/auth/signup/complete` | anyone | 201 `{token, user}`. Body `{enrollmentToken, password}`. The token works once |
 | POST | `/api/auth/login` | anyone | 200 `{token, user}` |
 | POST | `/api/auth/logout` | signed in | 204, token revoked |
 | GET | `/api/auth/me` | signed in | current user and role |
@@ -133,6 +138,15 @@ All endpoints except signup, login and health need `Authorization: Bearer <token
 | GET | `/api/health` | anyone | `{status: "ok"}` |
 
 Another user's hold or booking ID returns 404, the same as an ID that does not exist.
+
+### Email verification (off by default)
+With `EMAIL_VERIFICATION_ENABLED=false` (the default) signup is one step and the `/api/auth/signup/*` endpoints return 404. With it on, signup is: name and email, a 6-digit code sent by email, then a password. `POST /api/auth/signup` is then refused with 403.
+- Codes come from `SecureRandom`, are stored only as an HMAC-SHA256 digest keyed by `OTP_HMAC_KEY` (at least 32 characters; startup fails without it), expire after 10 minutes, allow 5 wrong tries, and are single use. A resend replaces the previous code.
+- Limits: one resend per 60 s, 5 codes per email per hour, 20 per IP per hour. Starting signup for an email that already has an account sends a "you already have an account" email instead and returns the same response, so the endpoint does not reveal which emails are registered.
+- Email goes through a transactional outbox (`email_outbox`): the row is written in the same transaction as the code, a worker sends it with retries (30 s, 2 min, 10 min, 30 min) and skips codes that were replaced or used meanwhile.
+- `MAIL_MODE`: `disabled` (nothing is sent), `file` (local development: writes each email to `MAIL_FILE_DIR`), `smtp` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, STARTTLS required; sender `MAIL_FROM`).
+- Accounts created before verification existed keep working and log in as before; their `email_verified_at` is empty.
+- There is no bypass code, test mailbox or skip switch. Turn it on in production only after real delivery from the production domain has been checked (SPF, DKIM and DMARC set for the sending domain).
 
 ### Example requests (PowerShell, backend on port 8080)
 ```powershell
@@ -290,6 +304,7 @@ Flyway runs on every backend start. On the first start against an empty database
 | V4 | Idempotency `operation` and `request_hash`, unique (user, operation, key) | yes after V6 |
 | V5 | Event `status` DRAFT/PUBLISHED (default PUBLISHED) | yes, default keeps old inserts visible |
 | V6 | `request_hash` nullable so the previous release can still confirm | yes (tested in `RollbackCompatibilityIT`) |
+| V7 | `users.email_verified_at`, `email_challenges`, `enrollment_grants`, `email_outbox` | yes, additive; the previous release ignores the new tables |
 
 Confirm what ran, in MySQL Workbench or any client:
 ```sql

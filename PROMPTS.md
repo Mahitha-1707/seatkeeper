@@ -77,6 +77,13 @@ Problems hit along the way, all in my tooling rather than the app: the clipboard
 - `ed5a457` CI fix (problem 12).
 Checks: backend 43/43; lint clean; build; design-rule scan clean; local browser run of login, organiser publish, attendee search and CSV, events search and date filters, empty state, date-range validation, pagination (12 events: pages of 10 and 2), hold, one-hold note, cancel, My Bookings past holds; no horizontal overflow on 6 pages at 360, 720 and 768 px; logical tab order; staging serves the new UI with no console errors under the production Content-Security-Policy; staging smoke 27/27.
 
+### 10. Verified email signup (29 Nov 2026)
+"continue with email OTP signup". Built behind a flag that is off everywhere, so the one-step signup judges use keeps working until real email delivery is verified.
+- `62aa446` Backend: V7 tables, hashed single-use codes, attempt and send limits, single-use enrollment token, transactional email outbox with retries, SMTP/file/disabled senders, legacy signup refused when the flag is on (`OtpSignupIT`, 9 tests).
+- `1e35d21` UI: the signup page asks the server which flow is on; the verified flow has three steps with a one-time-code input, resend countdown and Change email.
+Checks: backend 52/52; lint clean; build; local browser run with the flag on and `MAIL_MODE=file`: code sent to the file outbox, wrong code shows "4 attempts left", right code moves to the password step, account created and signed in, database shows the user verified, outbox row SENT and the challenge consumed.
+Blocker, recorded on purpose: there is no email provider account or SMTP key yet, and the orbitqo.in DNS has no DKIM/DMARC for a sender. Until those exist and a real code arrives in a real inbox, `EMAIL_VERIFICATION_ENABLED` stays false on staging and production.
+
 ## Where the AI output was wrong or incomplete
 
 | # | What was wrong | How it came to light | Fix | How it was verified |
@@ -93,6 +100,7 @@ Checks: backend 43/43; lint clean; build; design-rule scan clean; local browser 
 | 10 | V4 made `confirmations.request_hash` NOT NULL. The previous release does not write that column, so rolling production back after V4 would have broken every confirmation. | My own rollback review before asking to promote to production. | V6 makes the column nullable; the new code always writes it and treats NULL (a previous-release row) as a match on hold id. V4 itself was not edited because it had already run on staging and test databases. | `RollbackCompatibilityIT` replays the previous release's exact SQL for confirm and event creation against the new schema; full suite 36/36. |
 | 11 | `ExpiryCleanupIT` assumed a 10 s hold would still be active after a sweep. The sweep covers every event in the shared test database, so on one run it took longer than 10 s and correctly expired that hold. | Full-suite run after V6 (1 failure: expected HELD, was EXPIRED). | The assertion now checks that status matches the hold's real deadline and that no past-deadline HELD rows remain. | Full suite 36/36. |
 | 12 | The separate-Flyway-user change (`9b3ac02`) made Flyway fall back to the raw `DB_USERNAME`/`DB_PASSWORD` variables. CI sets only `TEST_DB_*`, so every CI run from #2 to #34 failed at startup ("Access denied"), while local runs passed because this machine has `DB_PASSWORD` set. I also reported "CI passed for the earlier push" when asking to promote to production; only run #1 had passed, and the later runs were never checked. | Opening GitHub Actions in Chrome during the UI redesign: runs #2 to #34 all red. Reproduced locally by unsetting `DB_*` and setting only `TEST_DB_*`. | Flyway now falls back to `spring.datasource.username/password` (whatever is in effect), not to `DB_*`. Staging sets `FLYWAY_DB_*` explicitly and production sets neither, so neither changes. Lesson: read CI results, not just trigger them. | Full suite 43/43 with only `TEST_DB_*` set; GitHub Actions run #35 (`ed5a457`) passed in 2m 45s: lint, build, audit, 43 tests on MySQL 8.0, secret scan. |
+| 13 | `OtpService` read the last send time as a list and took `findFirst()`; for an email with no earlier codes `MAX()` returns one row holding NULL, and `findFirst()` throws a NullPointerException on a null element. | First `OtpSignupIT` run (500 on the first signup start). | Switched to `queryForObject`, which returns null for that row, and handled null as "no previous send". | `OtpSignupIT` 9/9, full suite 52/52. |
 
 ## Manual check
 
@@ -152,4 +160,4 @@ I approved promoting the redesign. `main` fast-forwarded from `d7be9af` to `ad50
 
 ## Launch status
 
-Live at https://seatkeeper.orbitqo.in with the hard-gate release and the redesigned UI. Still pending: verified email signup and password reset by email (needs an email provider and DNS records), owner details for the Privacy, Terms and Support pages, a separate least-privilege production database user, rotating the Aiven admin password, making the repository public at the deadline, and the submission form.
+Live at https://seatkeeper.orbitqo.in with the hard-gate release and the redesigned UI. Verified email signup is built and tested but switched off (see prompt 10). Still pending: an email provider and DNS records so verification can be switched on, password reset by email, owner details for the Privacy, Terms and Support pages, a separate least-privilege production database user, rotating the Aiven admin password, making the repository public at the deadline, and the submission form.
