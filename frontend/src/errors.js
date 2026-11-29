@@ -16,6 +16,19 @@ const MESSAGES = {
   INVALID_QUANTITY: 'Choose a number of seats this event can hold.',
   SOLD_OUT: 'Sold out. Someone else took the last seats.',
   ACTIVE_HOLD_EXISTS: 'You already have seats on hold for this event. Confirm or cancel that hold first.',
+  INVALID_CODE: 'That code is not right. Check the latest email and try again.',
+  CODE_EXPIRED: 'This code has expired. Request a new code.',
+  CODE_REPLACED: 'A newer code was sent. Use the code from the latest email.',
+  CODE_ALREADY_USED: 'This code was already used. Request a new code.',
+  TOO_MANY_ATTEMPTS: 'Too many wrong codes. Request a new code.',
+  RESEND_COOLDOWN: 'Please wait a moment before requesting another code.',
+  RATE_LIMITED: 'Too many codes were requested. Try again later.',
+  CHALLENGE_NOT_FOUND: 'This sign-up has expired. Enter your email again.',
+  INVALID_CHALLENGE: 'This sign-up has expired. Enter your email again.',
+  INVALID_ENROLLMENT: 'This step has expired. Verify your email again.',
+  ENROLLMENT_EXPIRED: 'This step timed out. Verify your email again.',
+  ENROLLMENT_USED: 'This sign-up was already completed. Log in instead.',
+  VERIFICATION_REQUIRED: 'Please sign up with an email verification code.',
   INVALID_PAGE: 'That page of results does not exist.',
   INVALID_QUERY: 'Search text must be 100 characters or fewer.',
   INVALID_DATE: 'Enter valid dates.',
@@ -38,6 +51,15 @@ export function messageFor(err) {
   if (err.code === 'NOT_ENOUGH_SEATS' && err.details && typeof err.details.available === 'number') {
     const n = err.details.available;
     return `Only ${n} ${n === 1 ? 'seat is' : 'seats are'} left. Choose ${n} or fewer.`;
+  }
+  if (err.code === 'INVALID_CODE' && err.details && typeof err.details.attemptsLeft === 'number') {
+    const n = err.details.attemptsLeft;
+    return `That code is not right. ${n} ${n === 1 ? 'attempt' : 'attempts'} left.`;
+  }
+  if ((err.code === 'RATE_LIMITED' || err.code === 'RESEND_COOLDOWN') && err.details && err.details.retryAfterSeconds) {
+    const s = err.details.retryAfterSeconds;
+    const wait = s >= 120 ? `${Math.ceil(s / 60)} minutes` : `${s} seconds`;
+    return `${MESSAGES[err.code]} You can try again in ${wait}.`;
   }
   if (err.code === 'INVALID_QUANTITY' && err.details && typeof err.details.maxPerHold === 'number') {
     const n = err.details.maxPerHold;

@@ -104,6 +104,30 @@ export async function signup(email, password, displayName) {
   return data.user;
 }
 
+// ---- verified signup (email code); used when /api/auth/config says emailVerification is on
+
+export async function authConfig() {
+  return (await request('GET', '/auth/config')).data;
+}
+
+export async function signupStart(name, email) {
+  return (await request('POST', '/auth/signup/start', { body: { name, email } })).data;
+}
+
+export async function signupResend(challengeId) {
+  return (await request('POST', '/auth/signup/resend', { body: { challengeId } })).data;
+}
+
+export async function signupVerify(challengeId, code) {
+  return (await request('POST', '/auth/signup/verify', { body: { challengeId, code } })).data;
+}
+
+export async function signupComplete(enrollmentToken, password) {
+  const { data } = await request('POST', '/auth/signup/complete', { body: { enrollmentToken, password } });
+  setToken(data.token);
+  return data.user;
+}
+
 export async function login(email, password) {
   const { data } = await request('POST', '/auth/login', { body: { email, password } });
   setToken(data.token);

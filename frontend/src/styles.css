@@ -864,3 +864,14 @@ dialog .actions { justify-content: flex-end; margin-top: var(--space-5); }
 
 .filters-compact { grid-template-columns: minmax(0, 1fr) auto; margin-bottom: 0; }
 @media (max-width: 760px) { .filters-compact { grid-template-columns: 1fr; } }
+
+/* ---------------------------------------------------------------- verified signup */
+
+.step-title { font-size: 20px; outline: none; }
+.otp-input {
+  font-size: 24px;
+  letter-spacing: 0.4em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.otp-actions { justify-content: space-between; align-items: center; }

@@ -29,6 +29,11 @@ export function AuthProvider({ children }) {
     setUser(await api.signup(email, password, displayName));
   }, []);
 
+  /** Final step of verified signup: the server creates the account and returns a fresh session. */
+  const completeSignup = useCallback(async (enrollmentToken, password) => {
+    setUser(await api.signupComplete(enrollmentToken, password));
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api.logout();
@@ -37,7 +42,8 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  const value = useMemo(() => ({ user, loading, login, signup, logout }), [user, loading, login, signup, logout]);
+  const value = useMemo(() => ({ user, loading, login, signup, completeSignup, logout }),
+    [user, loading, login, signup, completeSignup, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
