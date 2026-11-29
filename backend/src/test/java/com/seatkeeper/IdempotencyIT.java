@@ -86,7 +86,8 @@ class IdempotencyIT extends IntegrationTestBase {
         long holdId = hold(user, eventId, 1).json().get("id").asLong();
         confirm(user, holdId, "fp-" + UUID.randomUUID());
 
-        assertThat(dbCount("SELECT COUNT(*) FROM confirmations WHERE request_hash IS NULL")).isZero();
+        // The current release always writes a fingerprint (NULL only comes from the previous release, see V6).
+        assertThat(dbCount("SELECT COUNT(*) FROM confirmations WHERE hold_id = ? AND request_hash IS NULL", holdId)).isZero();
         // V4's SQL backfill and the Java fingerprint agree for every stored row.
         assertThat(dbCount("SELECT COUNT(*) FROM confirmations"
                 + " WHERE request_hash <> SHA2(CONCAT(operation, ':', hold_id), 256)")).isZero();

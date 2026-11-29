@@ -63,8 +63,16 @@ class ExpiryCleanupIT extends IntegrationTestBase {
         for (long id : holdIds) {
             assertThat(status(id)).isEqualTo("EXPIRED");
         }
-        assertThat(status(newHold.json().get("id").asLong())).isEqualTo("HELD");
-        assertThat(dbAvailable(eventId)).isZero();
+        // The sweep touches only holds whose deadline has passed. (It covers every event in the
+        // shared test database, so on a slow run the new 10 s hold may itself be past its deadline
+        // by now; then EXPIRED is the correct state.) Status and availability must agree exactly.
+        long newHoldId = newHold.json().get("id").asLong();
+        boolean stillActive = Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT expires_at > UTC_TIMESTAMP(6) FROM holds WHERE id = ?", Boolean.class, newHoldId));
+        assertThat(status(newHoldId)).isEqualTo(stillActive ? "HELD" : "EXPIRED");
+        assertThat(dbCount("SELECT COUNT(*) FROM holds WHERE event_id = ? AND status = 'HELD'"
+                + " AND expires_at <= UTC_TIMESTAMP(6) - INTERVAL 1 SECOND", eventId)).isZero();
+        assertThat(dbAvailable(eventId)).isEqualTo(stillActive ? 0 : 6);
 
         Api.Resp afterCleanup = confirm(holders.get(1), holdIds.get(1), "after-" + UUID.randomUUID());
         assertThat(afterCleanup.json().get("error").asText()).isEqualTo("HOLD_EXPIRED");

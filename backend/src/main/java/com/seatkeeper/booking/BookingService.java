@@ -258,7 +258,11 @@ public class BookingService {
     }
 
     private ConfirmResult replayOrReject(StoredConfirmation stored, long holdId) {
-        if (!stored.requestHash().equals(confirmFingerprint(holdId))) {
+        // A NULL fingerprint was written by the previous release (see V6); its request was the hold id.
+        boolean sameRequest = stored.requestHash() == null
+                ? stored.holdId() == holdId
+                : stored.requestHash().equals(confirmFingerprint(holdId));
+        if (!sameRequest) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "IDEMPOTENCY_KEY_REUSED",
                     "This Idempotency-Key was already used for a different request.");
         }
