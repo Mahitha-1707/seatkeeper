@@ -82,6 +82,7 @@ Checks: backend 43/43; lint clean; build; design-rule scan clean; local browser 
 - `62aa446` Backend: V7 tables, hashed single-use codes, attempt and send limits, single-use enrollment token, transactional email outbox with retries, SMTP/file/disabled senders, legacy signup refused when the flag is on (`OtpSignupIT`, 9 tests).
 - `1e35d21` UI: the signup page asks the server which flow is on; the verified flow has three steps with a one-time-code input, resend countdown and Change email.
 Checks: backend 52/52; lint clean; build; local browser run with the flag on and `MAIL_MODE=file`: code sent to the file outbox, wrong code shows "4 attempts left", right code moves to the password step, account created and signed in, database shows the user verified, outbox row SENT and the challenge consumed.
+CI runs #40 and #41 passed (lint, build, audit, 52 tests on MySQL 8.0, secret scan). Staging migrated to V7, reports `emailVerification: false`, returns 404 on `/api/auth/signup/start`, and the staging smoke test with the one-step signup passed 27 of 27.
 Blocker, recorded on purpose: there is no email provider account or SMTP key yet, and the orbitqo.in DNS has no DKIM/DMARC for a sender. Until those exist and a real code arrives in a real inbox, `EMAIL_VERIFICATION_ENABLED` stays false on staging and production.
 
 ## Where the AI output was wrong or incomplete
