@@ -43,7 +43,7 @@ export default function HoldPanel({ hold, onChanged }) {
         text: `Your hold on ${seats(hold.quantity)} for ${hold.eventName} expired at ${formatTime(hold.expiresAt)}. The seats were released.`,
       });
     }
-  }, [expired, onChanged]);
+  }, [expired, onChanged, hold.quantity, hold.eventName, hold.expiresAt]);
 
   const onConfirm = async () => {
     setBusy('confirm');

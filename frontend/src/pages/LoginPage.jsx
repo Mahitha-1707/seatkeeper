@@ -3,6 +3,18 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import Notice from '../components/Notice.jsx';
 
+/**
+ * Only same-site paths like "/bookings" are allowed after login. Anything that a browser could
+ * read as another origin ("//evil", "/\evil", "http:") falls back to /events (open-redirect guard,
+ * GHSA-wrjc-x8rr-h8h6 in react-router 6).
+ */
+export function safeReturnPath(from) {
+  if (typeof from !== 'string' || !/^\/[A-Za-z0-9/_-]*$/.test(from) || from.startsWith('//')) {
+    return '/events';
+  }
+  return from;
+}
+
 export default function LoginPage() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
@@ -20,7 +32,7 @@ export default function LoginPage() {
     setError(null);
     try {
       await login(email, password);
-      navigate(location.state?.from || '/events', { replace: true });
+      navigate(safeReturnPath(location.state?.from), { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {

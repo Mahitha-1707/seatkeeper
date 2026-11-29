@@ -38,7 +38,7 @@ export default function TermsPage() {
 
       <h2>Acceptable use</h2>
       <p>
-        Do not use automated tools to hold seats you do not intend to use, attempt to access other users' data, or
+        Do not use automated tools to hold seats you do not intend to use, attempt to access other users&apos; data, or
         interfere with the service. We may suspend accounts that do.
       </p>
 
