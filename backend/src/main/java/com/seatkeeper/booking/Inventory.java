@@ -33,16 +33,22 @@ public class Inventory {
         this.jdbc = jdbc;
     }
 
-    public record LockedEvent(long id, String name, int capacity) {
+    public record LockedEvent(long id, String name, int capacity, String status, long createdBy) {
+        public boolean published() {
+            return "PUBLISHED".equals(status);
+        }
     }
 
     /**
-     * G1: take an exclusive InnoDB row lock on the event. Competing hold, confirm and cancel
-     * transactions for the same event (from any backend instance) queue here until commit/rollback.
+     * G1: take an exclusive InnoDB row lock on the event. Competing hold, confirm, cancel and
+     * expiry transactions for the same event (from any backend instance) queue here until
+     * commit/rollback. Lock order is always: event row first, then hold/booking rows.
      */
     public Optional<LockedEvent> lockEvent(long eventId) {
-        List<LockedEvent> rows = jdbc.query("SELECT id, name, capacity FROM events WHERE id = ? FOR UPDATE",
-                (rs, i) -> new LockedEvent(rs.getLong("id"), rs.getString("name"), rs.getInt("capacity")),
+        List<LockedEvent> rows = jdbc.query(
+                "SELECT id, name, capacity, status, created_by FROM events WHERE id = ? FOR UPDATE",
+                (rs, i) -> new LockedEvent(rs.getLong("id"), rs.getString("name"), rs.getInt("capacity"),
+                        rs.getString("status"), rs.getLong("created_by")),
                 eventId);
         return rows.stream().findFirst();
     }
@@ -53,6 +59,14 @@ public class Inventory {
      */
     public LocalDateTime dbNow() {
         return jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class);
+    }
+
+    /** Number of this user's unexpired HELD holds for this event, as of the cutoff. */
+    public long activeHoldsFor(long eventId, long userId, LocalDateTime cutoff) {
+        Long value = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM holds WHERE event_id = ? AND user_id = ? AND status = 'HELD' AND expires_at > ?",
+                Long.class, eventId, userId, cutoff);
+        return value == null ? 0 : value;
     }
 
     public long availableAt(long eventId, LocalDateTime cutoff) {

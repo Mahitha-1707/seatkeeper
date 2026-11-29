@@ -69,9 +69,18 @@ public abstract class IntegrationTestBase {
         return r.json().get("token").asText();
     }
 
+    /** Creates a DRAFT event and publishes it, the same two steps an organiser takes. */
     protected long createEvent(String organiserToken, String name, int capacity) {
+        long id = createDraft(organiserToken, name, capacity);
+        Api.Resp p = api.post("/api/events/" + id + "/publish", organiserToken, null);
+        assertThat(p.status()).as(p.raw()).isEqualTo(200);
+        return id;
+    }
+
+    protected long createDraft(String organiserToken, String name, int capacity) {
         Api.Resp r = api.post("/api/events", organiserToken, Map.of("name", name, "capacity", capacity));
         assertThat(r.status()).as(r.raw()).isEqualTo(201);
+        assertThat(r.json().get("status").asText()).isEqualTo("DRAFT");
         return r.json().get("id").asLong();
     }
 

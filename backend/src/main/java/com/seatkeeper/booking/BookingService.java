@@ -37,13 +37,19 @@ public class BookingService {
     private final InventoryTransactions tx;
     private final ObjectMapper json;
     private final int holdTtlSeconds;
+    private final int maxSeatsPerHold;
+    private final int maxActiveHoldsPerEvent;
 
     public BookingService(JdbcTemplate jdbc, Inventory inventory, InventoryTransactions tx,
-                          ObjectMapper json, @Value("${app.hold-ttl-seconds:120}") int holdTtlSeconds) {
+                          ObjectMapper json, @Value("${app.hold-ttl-seconds:120}") int holdTtlSeconds,
+                          @Value("${app.limits.max-seats-per-hold:10}") int maxSeatsPerHold,
+                          @Value("${app.limits.max-active-holds-per-user-per-event:1}") int maxActiveHoldsPerEvent) {
         this.jdbc = jdbc;
         this.inventory = inventory;
         this.json = json;
         this.holdTtlSeconds = holdTtlSeconds;
+        this.maxSeatsPerHold = maxSeatsPerHold;
+        this.maxActiveHoldsPerEvent = maxActiveHoldsPerEvent;
         this.tx = tx;
     }
 
@@ -90,13 +96,21 @@ public class BookingService {
         }
         return tx.run(() -> {
             Inventory.LockedEvent event = inventory.lockEvent(eventId)
+                    .filter(Inventory.LockedEvent::published)
                     .orElseThrow(() -> ApiException.notFound("EVENT_NOT_FOUND", "Event not found."));
-            if (quantity > event.capacity()) {
-                throw ApiException.badRequest("INVALID_QUANTITY",
-                        "This event has " + event.capacity() + " seats in total. Choose " + event.capacity()
-                                + " or fewer.");
+            // N, the most one request may take: the event capacity, capped by the system limit.
+            int maxPerHold = Math.min(event.capacity(), maxSeatsPerHold);
+            if (quantity > maxPerHold) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_QUANTITY",
+                        "You can hold up to " + maxPerHold + (maxPerHold == 1 ? " seat" : " seats") + " at a time.",
+                        Map.of("maxPerHold", maxPerHold));
             }
             LocalDateTime now = inventory.dbNow();
+            // Fairness limit, checked under the event lock so duplicate clicks cannot both pass.
+            if (inventory.activeHoldsFor(eventId, me.id(), now) >= maxActiveHoldsPerEvent) {
+                throw ApiException.conflict("ACTIVE_HOLD_EXISTS",
+                        "You already have an active hold for this event. Confirm or cancel it first.");
+            }
             LocalDateTime expiresAt = now.plusSeconds(holdTtlSeconds);
             // The capacity decision is made by MySQL, not by Java: the row is inserted only if
             // capacity - unexpired held seats - confirmed seats >= quantity, evaluated in the same

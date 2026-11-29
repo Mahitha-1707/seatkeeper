@@ -128,8 +128,10 @@ export async function listEvents() {
   return (await request('GET', '/events')).data;
 }
 
+// The API creates DRAFT events by default; this form has no separate publish step yet,
+// so it publishes on creation to keep its existing behaviour.
 export async function createEvent(name, capacity) {
-  return (await request('POST', '/events', { body: { name, capacity } })).data;
+  return (await request('POST', '/events', { body: { name, capacity, publish: true } })).data;
 }
 
 export async function holdSeats(eventId, quantity) {

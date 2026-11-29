@@ -52,9 +52,10 @@ class SecurityIT extends IntegrationTestBase {
         String alice = newUser("alice");
         String mallory = newUser("mallory");
 
-        long aliceHold = hold(alice, eventId, 2).json().get("id").asLong();
+        // One active hold per user per event: book first, then hold again.
         long aliceHold2 = hold(alice, eventId, 1).json().get("id").asLong();
         long aliceBooking = confirm(alice, aliceHold2, "alice-" + UUID.randomUUID()).json().get("bookingId").asLong();
+        long aliceHold = hold(alice, eventId, 2).json().get("id").asLong();
 
         Api.Resp c = confirm(mallory, aliceHold, "mallory-" + UUID.randomUUID());
         assertThat(c.status()).isEqualTo(404);
