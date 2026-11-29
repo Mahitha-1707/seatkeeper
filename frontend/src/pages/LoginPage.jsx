@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
+import AuthLayout from '../components/AuthLayout.jsx';
+import PasswordField from '../components/PasswordField.jsx';
 import Notice from '../components/Notice.jsx';
+import { messageFor } from '../errors.js';
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export default function LoginPage() {
   const { user, login } = useAuth();
@@ -9,43 +14,77 @@ export default function LoginPage() {
   const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState(null);
+  const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState(null);
   const [busy, setBusy] = useState(false);
 
   if (user) return <Navigate to="/events" replace />;
 
+  const validate = () => {
+    const next = {};
+    if (!EMAIL.test(email.trim())) next.email = 'Enter the email address you signed up with.';
+    if (!password) next.password = 'Enter your password.';
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
+
   const onSubmit = async (e) => {
     e.preventDefault();
+    setFormError(null);
+    if (!validate()) return;
     setBusy(true);
-    setError(null);
     try {
-      await login(email, password);
+      await login(email.trim(), password);
       navigate(location.state?.from || '/events', { replace: true });
     } catch (err) {
-      setError(err.message);
+      // Keep the email; clear nothing else so the user can correct and resubmit.
+      setFormError(messageFor(err));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <section aria-labelledby="login-title" className="narrow">
-      <h1 id="login-title">Log in</h1>
-      <form className="card form" onSubmit={onSubmit}>
+    <AuthLayout
+      title="Log in"
+      subtitle="Book and manage seats for workshops and events."
+      alt={<p>New to SeatKeeper? <Link to="/signup">Create an account</Link></p>}
+    >
+      <form className="form" onSubmit={onSubmit} noValidate>
+        {formError && <Notice kind="error">{formError}</Notice>}
         <div className="field">
           <label htmlFor="login-email">Email</label>
-          <input id="login-email" type="email" autoComplete="email" required
-                 value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input
+            id="login-email"
+            name="email"
+            type="email"
+            autoComplete="username"
+            inputMode="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            onBlur={() => errors.email && validate()}
+            aria-invalid={errors.email ? 'true' : undefined}
+            aria-describedby={errors.email ? 'login-email-error' : undefined}
+            required
+          />
+          {errors.email && <p id="login-email-error" className="field-error">{errors.email}</p>}
         </div>
-        <div className="field">
-          <label htmlFor="login-password">Password</label>
-          <input id="login-password" type="password" autoComplete="current-password" required
-                 value={password} onChange={(e) => setPassword(e.target.value)} />
-        </div>
-        <Notice kind="error">{error}</Notice>
-        <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Logging in...' : 'Log in'}</button>
+        <PasswordField
+          id="login-password"
+          label="Password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          error={errors.password}
+        />
+        {/* After the password field so keyboard order is email, password, show, forgot, submit. */}
+        <p className="small forgot-link"><Link to="/forgot-password">Forgot password?</Link></p>
+        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+          {busy ? 'Logging in...' : 'Log in'}
+        </button>
       </form>
-      <p>No account yet? <Link to="/signup">Sign up</Link></p>
-    </section>
+    </AuthLayout>
   );
 }

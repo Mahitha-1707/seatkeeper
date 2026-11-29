@@ -1,5 +1,6 @@
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
+import Wordmark from './Wordmark.jsx';
 
 export default function Header() {
   const { user, logout } = useAuth();
@@ -13,19 +14,16 @@ export default function Header() {
   return (
     <header className="site-header">
       <div className="container header-row">
-        <Link to={user ? '/events' : '/login'} className="brand">
-          <img src="/favicon.svg" alt="" width="30" height="30" />
-          Seatkeeper
-        </Link>
+        <Wordmark to={user ? '/events' : '/login'} />
         {user ? (
           <nav aria-label="Main">
             <ul className="nav-list">
-              <li><NavLink to="/events" end>Events</NavLink></li>
+              <li><NavLink to="/events">Events</NavLink></li>
               <li><NavLink to="/bookings">My bookings</NavLink></li>
-              {user.role === 'ORGANISER' && <li><NavLink to="/events/new">Create event</NavLink></li>}
-              <li className="nav-user">
-                <span className="muted">{user.displayName}</span>
-                <button type="button" className="btn btn-link" onClick={onLogout}>Log out</button>
+              {user.role === 'ORGANISER' && <li><NavLink to="/organiser">Organiser</NavLink></li>}
+              <li className="nav-account">
+                <span className="muted small">{user.displayName}</span>
+                <button type="button" className="btn btn-secondary btn-small" onClick={onLogout}>Log out</button>
               </li>
             </ul>
           </nav>

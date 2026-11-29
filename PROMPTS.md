@@ -35,6 +35,13 @@ Checks: a scan of all 52 source files found no em or en dashes, no emoji, no pur
 ### 5. Official problem statement (28 Nov 2026)
 I pasted the official problem statement to check the app against it. Every flow and guarantee was already implemented and tested, but G1 says the guarantee must come from the database, "not an `if` check in application code". The hold path locked the event row with `SELECT ... FOR UPDATE` (an accepted method) but then decided "does it fit?" with a Java `if` inside the lock. `BookingService.createHold` now inserts with `INSERT ... SELECT ... WHERE capacity - held - booked >= :n`, so MySQL makes the decision and 0 rows inserted means refused. Verified by test run 5.
 
+### 6. Product upgrade brief (29 Nov 2026)
+I asked for SeatKeeper to be upgraded into a production-ready product in five phases (professional UI on the OrbitQo navy/teal brand, email OTP signup and recovery, booking hardening, organiser and attendee features, operations), starting by inspecting the repo and running the existing build and tests.
+
+What was done first: baseline run (15/15 tests, frontend build, live domain checks), a flow trace from UI to database, and Phase 1 on a separate branch `upgrade/phase-1-ui` so production stays untouched. Phase 1 added an additive Flyway migration `V2__event_details.sql`, an organiser endpoint, and a rebuilt UI. Details, verification and the plan for Phases 2 to 5 (with what blocks each) are in `docs/UPGRADE.md`.
+
+Problem caught during browser testing: the "Forgot password?" link sat between the email and password fields, so keyboard users tabbed through it mid-form. Moved below the password field; re-checked tab order.
+
 ## Where the AI output was wrong or incomplete
 
 | # | What was wrong | How it came to light | Fix | How it was verified |
@@ -72,6 +79,14 @@ Checked from a script against the live Vercel URL, with throwaway `example.test`
 - `GET /api/health` through Vercel: 200 `{"status":"ok"}`. Direct load of `/events`: 200 with the app and the Content-Security-Policy header. Favicon served as `image/svg+xml`.
 - Without a token, `GET /api/events`: 401. Signup returned role `USER`; login and `/auth/me` worked; a regular user creating an event got 403.
 - On the workshop I created as organiser (capacity 25, 22 available at the start): hold of 2 seats returned `expiresAt` exactly 120 s after `serverTime`; availability went 22 to 20. Confirm with an `Idempotency-Key`: 201, `Idempotent-Replayed: false`. Same key again: 201, `Idempotent-Replayed: true`, identical body (booking #2). A new key on the same hold: 409. A second user cancelling that booking: 404. My Bookings showed booking #2 for the owner and nothing for the second user. Availability stayed 20 after confirm. Cancelling the booking twice released 2 seats, then 0; availability back to 22.
+
+## Test runs on the upgrade branch
+
+| Run | Date | Result | Notes |
+| --- | --- | --- | --- |
+| U0 | 29 Nov 2026 | `Tests run: 15, Failures: 0, Errors: 0` BUILD SUCCESS | Baseline on `main` before changes |
+| U1 | 29 Nov 2026 | `Tests run: 17, Failures: 0, Errors: 0` BUILD SUCCESS | V2 migrated `seatbook_test`; new `EventDetailsIT` |
+| U2 | 29 Nov 2026 | `Tests run: 17, Failures: 0, Errors: 0` BUILD SUCCESS | After adding event dates to My Bookings |
 
 ## Launch status
 

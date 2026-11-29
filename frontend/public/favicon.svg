@@ -1,10 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- SeatKeeper mark: a ticket with a seat cut out of it, on the OrbitQo navy tile. -->
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1b6fb5"/>
-      <stop offset="1" stop-color="#0a3559"/>
-    </linearGradient>
-    <!-- Ticket shape with side notches; the seat is cut out of it (negative space). -->
     <mask id="ticket">
       <rect x="8" y="17" width="48" height="30" rx="5" fill="#fff"/>
       <circle cx="8" cy="32" r="4.5" fill="#000"/>
@@ -15,6 +11,6 @@
       <rect x="36.5" y="39" width="3" height="4.5" rx="1" fill="#000"/>
     </mask>
   </defs>
-  <rect width="64" height="64" rx="14" fill="url(#tile)"/>
-  <rect x="8" y="17" width="48" height="30" fill="#eaf2fa" mask="url(#ticket)"/>
+  <rect width="64" height="64" rx="14" fill="#14263D"/>
+  <rect x="8" y="17" width="48" height="30" fill="#5FB8B2" mask="url(#ticket)"/>
 </svg>
