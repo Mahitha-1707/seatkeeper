@@ -19,9 +19,11 @@ class PublishIT extends IntegrationTestBase {
     void draftsAreInvisibleUntilTheirOrganiserPublishesThem() {
         String organiser = newOrganiser();
         String attendee = newUser("attendee");
-        long draft = createDraft(organiser, "Draft workshop", 8);
+        String uniqueName = "Draft workshop " + java.util.UUID.randomUUID();
+        long draft = createDraft(organiser, uniqueName, 8);
+        String search = "/api/events?q=" + java.net.URLEncoder.encode(uniqueName, java.nio.charset.StandardCharsets.UTF_8);
 
-        assertThat(ids(api.get("/api/events", attendee).json().get("events"))).doesNotContain(draft);
+        assertThat(ids(api.get(search, attendee).json().get("events"))).doesNotContain(draft);
         assertThat(api.get("/api/events/" + draft, attendee).status()).isEqualTo(404);
         assertThat(hold(attendee, draft, 1).status()).isEqualTo(404);
         assertThat(api.get("/api/events/" + draft, organiser).status()).isEqualTo(200);
@@ -35,7 +37,7 @@ class PublishIT extends IntegrationTestBase {
         Api.Resp published = api.post("/api/events/" + draft + "/publish", organiser, null);
         assertThat(published.json().get("status").asText()).isEqualTo("PUBLISHED");
         assertThat(api.post("/api/events/" + draft + "/publish", organiser, null).status()).isEqualTo(200);
-        assertThat(ids(api.get("/api/events", attendee).json().get("events"))).contains(draft);
+        assertThat(ids(api.get(search, attendee).json().get("events"))).contains(draft);
         assertThat(hold(attendee, draft, 1).status()).isEqualTo(201);
     }
 

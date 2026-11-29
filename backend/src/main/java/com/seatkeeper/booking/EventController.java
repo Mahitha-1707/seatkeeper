@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.seatkeeper.auth.AuthUser;
@@ -81,10 +84,68 @@ public class EventController {
             rs.getLong("created_by"), rs.getLong("held"), rs.getLong("booked"),
             Times.utc(rs.getObject("server_time", LocalDateTime.class)));
 
+    public static final int DEFAULT_PAGE_SIZE = 10;
+    public static final int MAX_PAGE_SIZE = 50;
+
+    /**
+     * Published events, with optional search and date filters, paginated.
+     * q: case-insensitive match on name or venue. from/to: ISO-8601 instants bounding starts_at
+     * (an event with no date is excluded when either bound is given). page is 0-based.
+     */
     @GetMapping("/api/events")
-    public Map<String, Object> list() {
-        List<Row> rows = jdbc.query(SELECT + " WHERE e.status = 'PUBLISHED'" + ORDER, ROW);
-        return Map.of("events", rows.stream().map(Row::event).toList(), "serverTime", serverTime(rows));
+    public Map<String, Object> list(@RequestParam(required = false) String q,
+                                    @RequestParam(required = false) String from,
+                                    @RequestParam(required = false) String to,
+                                    @RequestParam(defaultValue = "0") int page,
+                                    @RequestParam(defaultValue = "" + DEFAULT_PAGE_SIZE) int size) {
+        if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
+            throw ApiException.badRequest("INVALID_PAGE", "page must be 0 or more and size 1 to " + MAX_PAGE_SIZE + ".");
+        }
+        StringBuilder where = new StringBuilder(" WHERE e.status = 'PUBLISHED'");
+        List<Object> args = new ArrayList<>();
+        String query = trimToNull(q);
+        if (query != null) {
+            if (query.length() > 100) {
+                throw ApiException.badRequest("INVALID_QUERY", "Search text must be 100 characters or fewer.");
+            }
+            String like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            where.append(" AND (e.name LIKE ? OR e.venue LIKE ?)");
+            args.add(like);
+            args.add(like);
+        }
+        LocalDateTime fromTime = parseInstantParam(from, "from");
+        LocalDateTime toTime = parseInstantParam(to, "to");
+        if (fromTime != null) {
+            where.append(" AND e.starts_at >= ?");
+            args.add(fromTime);
+        }
+        if (toTime != null) {
+            where.append(" AND e.starts_at < ?");
+            args.add(toTime);
+        }
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM events e" + where, Long.class, args.toArray());
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(size);
+        pageArgs.add((long) page * size);
+        List<Row> rows = jdbc.query(SELECT + where + ORDER + " LIMIT ? OFFSET ?", ROW, pageArgs.toArray());
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("events", rows.stream().map(Row::event).toList());
+        body.put("page", page);
+        body.put("size", size);
+        body.put("total", total == null ? 0 : total);
+        body.put("serverTime", serverTime(rows));
+        return body;
+    }
+
+    private static LocalDateTime parseInstantParam(String value, String name) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDateTime.ofInstant(Instant.parse(value.trim()), ZoneOffset.UTC);
+        } catch (DateTimeParseException e) {
+            throw ApiException.badRequest("INVALID_DATE", name + " must be an ISO-8601 UTC timestamp.");
+        }
     }
 
     /** A draft is visible only to the organiser who created it; to anyone else it does not exist. */
