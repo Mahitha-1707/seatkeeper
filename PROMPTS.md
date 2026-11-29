@@ -178,6 +178,14 @@ I approved promoting it. `main` fast-forwarded from `1e0365a` to `caeb42d`.
 - Production smoke test: 23 of 23 passed (availability back to 20 afterwards).
 - No fresh dump was taken before this migration: V7 only adds a column and new tables, the previous release ignores them, and Aiven's daily backup is in place.
 
+## Production: email verification switched on (29 Nov 2026)
+
+I approved switching it on. No code change: only Render settings on `seatkeeper-api` (a separate production Resend key and its own `OTP_HMAC_KEY`). The setting names were checked in the page; values were not displayed.
+- Production reported `emailVerification: true` within about 15 s of the deploy finishing.
+- Production smoke test with verification on: 25 of 25 (one-step signup refused with 403, bad email refused with 400, smoke accounts log in, all booking checks, availability back to 20).
+- Real signup on https://seatkeeper.orbitqo.in: the code reached the Gmail inbox and was accepted; I stopped at the password step because a real account's password is the owner's to choose.
+- The exposed staging key was replaced: a new staging Resend key and a new staging `OTP_HMAC_KEY` were saved (Render's import added them as extra rows, so I deleted the old rows before saving and checked the kept key's prefix against Resend's list). A staging "account exists" email then went out on the first attempt. The old staging key is to be deleted in Resend.
+
 ## Launch status
 
-Live at https://seatkeeper.orbitqo.in with the hard-gate release and the redesigned UI. Verified email signup is built and tested but switched off (see prompt 10). Still pending: an email provider and DNS records so verification can be switched on, password reset by email, owner details for the Privacy, Terms and Support pages, a separate least-privilege production database user, rotating the Aiven admin password, making the repository public at the deadline, and the submission form.
+Live at https://seatkeeper.orbitqo.in with the hard-gate release and the redesigned UI. Verified email signup is live in production (Resend, `otp-notify.orbitqo.in`). Still pending: password reset by email, owner details for the Privacy, Terms and Support pages, a separate least-privilege production database user, rotating the Aiven admin password, making the repository public at the deadline, and the submission form.

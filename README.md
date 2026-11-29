@@ -139,7 +139,7 @@ All endpoints except signup, login and health need `Authorization: Bearer <token
 
 Another user's hold or booking ID returns 404, the same as an ID that does not exist.
 
-### Email verification (off by default)
+### Email verification (on in production; off by default in code)
 With `EMAIL_VERIFICATION_ENABLED=false` (the default) signup is one step and the `/api/auth/signup/*` endpoints return 404. With it on, signup is: name and email, a 6-digit code sent by email, then a password. `POST /api/auth/signup` is then refused with 403.
 - Codes come from `SecureRandom`, are stored only as an HMAC-SHA256 digest keyed by `OTP_HMAC_KEY` (at least 32 characters; startup fails without it), expire after 10 minutes, allow 5 wrong tries, and are single use. A resend replaces the previous code.
 - Limits: one resend per 60 s, 5 codes per email per hour, 20 per IP per hour. Starting signup for an email that already has an account sends a "you already have an account" email instead and returns the same response, so the endpoint does not reveal which emails are registered.
