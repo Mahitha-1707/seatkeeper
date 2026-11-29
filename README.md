@@ -116,7 +116,7 @@ All endpoints except signup, login and health need `Authorization: Bearer <token
 | --- | --- | --- | --- |
 | POST | `/api/auth/signup` | anyone | 201 `{token, user}`. Body `{email, password, displayName}`. 403 `VERIFICATION_REQUIRED` when email verification is on |
 | GET | `/api/auth/config` | anyone | `{emailVerification}`: which signup flow the UI shows |
-| POST | `/api/auth/signup/start` | anyone | 202 `{challengeId, maskedEmail, expiresAt, resendAvailableAt, serverTime}`. Body `{displayName, email}`. Emails a 6-digit code |
+| POST | `/api/auth/signup/start` | anyone | 202 `{challengeId, maskedEmail, expiresAt, resendAvailableAt, serverTime}`. Body `{name, email}`. Emails a 6-digit code |
 | POST | `/api/auth/signup/resend` | anyone | 202, same shape. Body `{challengeId}`. New code; the old one stops working. 429 `RESEND_COOLDOWN` / `RATE_LIMITED` |
 | POST | `/api/auth/signup/verify` | anyone | 200 `{enrollmentToken, maskedEmail, displayName, expiresAt}`. Body `{challengeId, code}`. 400 `INVALID_CODE` with `attemptsLeft`; 410 `CODE_EXPIRED`; 429 `TOO_MANY_ATTEMPTS` |
 | POST | `/api/auth/signup/complete` | anyone | 201 `{token, user}`. Body `{enrollmentToken, password}`. The token works once |
@@ -145,6 +145,7 @@ With `EMAIL_VERIFICATION_ENABLED=false` (the default) signup is one step and the
 - Limits: one resend per 60 s, 5 codes per email per hour, 20 per IP per hour. Starting signup for an email that already has an account sends a "you already have an account" email instead and returns the same response, so the endpoint does not reveal which emails are registered.
 - Email goes through a transactional outbox (`email_outbox`): the row is written in the same transaction as the code, a worker sends it with retries (30 s, 2 min, 10 min, 30 min) and skips codes that were replaced or used meanwhile.
 - `MAIL_MODE`: `disabled` (nothing is sent), `file` (local development: writes each email to `MAIL_FILE_DIR`), `smtp` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, STARTTLS required; sender `MAIL_FROM`).
+- Provider: Resend, sending domain `otp-notify.orbitqo.in` (DKIM at `resend._domainkey.otp-notify`, MX and SPF at `send.otp-notify`; the root domain's Zoho MX, SPF and DMARC are unchanged). Settings: `MAIL_FROM=SeatKeeper <no-reply@otp-notify.orbitqo.in>`, `SMTP_HOST=smtp.resend.com`, `SMTP_PORT=2587`, `SMTP_USERNAME=resend`, `SMTP_PASSWORD` = a Resend API key with sending access to that domain only.
 - Accounts created before verification existed keep working and log in as before; their `email_verified_at` is empty.
 - There is no bypass code, test mailbox or skip switch. Turn it on in production only after real delivery from the production domain has been checked (SPF, DKIM and DMARC set for the sending domain).
 

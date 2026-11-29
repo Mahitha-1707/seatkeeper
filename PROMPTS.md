@@ -85,6 +85,10 @@ Checks: backend 52/52; lint clean; build; local browser run with the flag on and
 CI runs #40 and #41 passed (lint, build, audit, 52 tests on MySQL 8.0, secret scan). Staging migrated to V7, reports `emailVerification: false`, returns 404 on `/api/auth/signup/start`, and the staging smoke test with the one-step signup passed 27 of 27.
 Blocker, recorded on purpose: there is no email provider account or SMTP key yet, and the orbitqo.in DNS has no DKIM/DMARC for a sender. Until those exist and a real code arrives in a real inbox, `EMAIL_VERIFICATION_ENABLED` stays false on staging and production.
 
+### 11. Email provider (29 Nov 2026)
+"set up the email provider for OTP". I chose Resend (free tier, SMTP). I created the account and the sending domain `otp-notify.orbitqo.in` myself; Resend added its DNS records at GoDaddy. I created a sending-only API key and kept it out of the repository and the chat.
+Real delivery test from this computer through `smtp.resend.com:2587`: signup start for a Gmail address, outbox row SENT after 21 s on the first attempt, the code arrived and `/api/auth/signup/verify` accepted it.
+
 ## Where the AI output was wrong or incomplete
 
 | # | What was wrong | How it came to light | Fix | How it was verified |
