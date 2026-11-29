@@ -57,7 +57,11 @@ public class Api {
                     ? HttpRequest.BodyPublishers.noBody()
                     : HttpRequest.BodyPublishers.ofString(payload));
             HttpResponse<String> res = CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-            JsonNode node = res.body() == null || res.body().isBlank() ? null : JSON.readTree(res.body());
+            JsonNode node = null;
+            String contentType = res.headers().firstValue("Content-Type").orElse("");
+            if (res.body() != null && !res.body().isBlank() && contentType.contains("json")) {
+                node = JSON.readTree(res.body());
+            }
             return new Resp(res.statusCode(), res.body(), node, res);
         } catch (IOException e) {
             throw new RuntimeException(e);
