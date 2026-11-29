@@ -1,146 +1,196 @@
-import { useCallback, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import * as api from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { seats, syncClock } from '../clock.js';
-import { usePolling } from '../hooks.js';
-import HoldPanel from '../components/HoldPanel.jsx';
+import { syncClock } from '../clock.js';
+import { messageFor } from '../errors.js';
+import { availabilityLabel, formatEventDate, placeLabel } from '../format.js';
+import { usePageTitle, usePolling } from '../hooks.js';
 import Notice from '../components/Notice.jsx';
+import StatusBadge from '../components/StatusBadge.jsx';
 
-const POLL_MS = 5000;
+const POLL_MS = 10000;
+const PAGE_SIZE = 10;
 
-function describeHoldError(err) {
-  if (err.code === 'SOLD_OUT') return 'Sold out. No seats are available for this event right now.';
-  return err.message;
+/** yyyy-mm-dd (local date from a date input) to the ISO instant of that local midnight. */
+function startOfLocalDay(value, addDays = 0) {
+  if (!value) return '';
+  const [y, m, d] = value.split('-').map(Number);
+  return new Date(y, m - 1, d + addDays).toISOString();
 }
 
-function EventItem({ event, myHolds, onChanged }) {
-  const [quantity, setQuantity] = useState('1');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-
-  const parsed = Number(quantity);
-  const valid = Number.isInteger(parsed) && parsed >= 1 && parsed <= event.capacity;
-  const soldOut = event.available === 0;
-  const inputId = `qty-${event.id}`;
-
-  const onHold = async (e) => {
-    e.preventDefault();
-    if (!valid) {
-      setError(`Enter a whole number from 1 to ${event.capacity}.`);
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const hold = await api.holdSeats(event.id, parsed);
-      syncClock(hold.serverTime);
-      onChanged({ kind: 'success', text: `Holding ${seats(hold.quantity)} for ${hold.eventName}. Confirm within 2 minutes.` });
-    } catch (err) {
-      setError(describeHoldError(err));
-      onChanged(null);
-    } finally {
-      setBusy(false);
-    }
-  };
-
+function EventRow({ event }) {
+  const soldOut = event.available <= 0;
   return (
-    <li className="card event-card">
-      <div className="event-head">
-        <h2 className="event-name">{event.name}</h2>
-        <p className={soldOut ? 'availability availability-none' : 'availability'}>
-          {soldOut ? 'Sold out' : `${event.available} of ${event.capacity} seats available`}
+    <li className="event-row">
+      <div>
+        <h2><Link to={`/events/${event.id}`}>{event.name}</Link></h2>
+        <p className="event-meta">
+          <span>{formatEventDate(event.startsAt)}</span>
+          <span>{placeLabel(event)}</span>
         </p>
       </div>
-      <progress
-        className="seat-meter"
-        max={event.capacity}
-        value={event.capacity - event.available}
-        aria-label={`${event.capacity - event.available} of ${event.capacity} seats taken or on hold`}
-      />
-      <p className="seat-meter-label">
-        {event.capacity - event.available} taken or on hold
-      </p>
-
-      <form className="hold-form" onSubmit={onHold} noValidate>
-        <label htmlFor={inputId}>Seats</label>
-        <input
-          id={inputId}
-          type="number"
-          inputMode="numeric"
-          min="1"
-          max={event.capacity}
-          step="1"
-          value={quantity}
-          onChange={(e) => setQuantity(e.target.value)}
-          aria-describedby={`${inputId}-hint`}
-        />
-        <button type="submit" className="btn btn-primary" disabled={busy || !valid}>
-          {busy ? 'Holding...' : valid ? `Hold ${seats(parsed)}` : 'Hold seats'}
-        </button>
-        <span id={`${inputId}-hint`} className="hint">1 to {event.capacity}. Held for 2 minutes.</span>
-      </form>
-      <Notice kind="error">{error}</Notice>
-
-      {myHolds.map((hold) => (
-        <HoldPanel key={hold.id} hold={hold} onChanged={onChanged} />
-      ))}
+      <div className="event-side">
+        <p className="availability">
+          {soldOut ? <StatusBadge status="SOLD_OUT" /> : availabilityLabel(event)}
+        </p>
+        <Link className={soldOut ? 'btn btn-secondary' : 'btn btn-primary'} to={`/events/${event.id}`}>
+          {soldOut ? 'View event' : 'Book seats'}
+          <span className="visually-hidden">: {event.name}</span>
+        </Link>
+      </div>
     </li>
   );
 }
 
 export default function EventsPage() {
+  usePageTitle('Events');
   const { user } = useAuth();
-  const [events, setEvents] = useState(null);
-  const [holds, setHolds] = useState([]);
-  const [loadError, setLoadError] = useState(null);
-  const [notice, setNotice] = useState(null);
+  const [params, setParams] = useSearchParams();
+  const q = params.get('q') || '';
+  const from = params.get('from') || '';
+  const to = params.get('to') || '';
+  const page = Math.max(0, parseInt(params.get('page') || '0', 10) || 0);
+
+  const [draft, setDraft] = useState({ q, from, to });
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [filterError, setFilterError] = useState(null);
+
+  useEffect(() => setDraft({ q, from, to }), [q, from, to]);
 
   const refresh = useCallback(async () => {
     try {
-      const [list, mine] = await Promise.all([api.listEvents(), api.myBookings()]);
+      const list = await api.listEvents({
+        q, from: startOfLocalDay(from), to: startOfLocalDay(to, 1), page, size: PAGE_SIZE,
+      });
       syncClock(list.serverTime);
-      setEvents(list.events);
-      setHolds(mine.holds.filter((h) => h.status === 'HELD'));
-      setLoadError(null);
+      setData(list);
+      setError(null);
     } catch (err) {
-      setLoadError(err.message);
+      setError(messageFor(err));
     }
-  }, []);
+  }, [q, from, to, page]);
 
+  useEffect(() => { refresh(); }, [refresh]);
   usePolling(refresh, POLL_MS);
 
-  const onChanged = useCallback((next) => {
-    if (next) setNotice(next);
-    refresh();
-  }, [refresh]);
+  const apply = (e) => {
+    e.preventDefault();
+    if (draft.from && draft.to && draft.to < draft.from) {
+      setFilterError('The end date must be on or after the start date.');
+      return;
+    }
+    setFilterError(null);
+    const next = {};
+    if (draft.q.trim()) next.q = draft.q.trim();
+    if (draft.from) next.from = draft.from;
+    if (draft.to) next.to = draft.to;
+    setParams(next);
+  };
+
+  const clear = () => {
+    setFilterError(null);
+    setParams({});
+  };
+
+  const goTo = (p) => {
+    const next = Object.fromEntries(params.entries());
+    if (p > 0) next.page = String(p);
+    else delete next.page;
+    setParams(next);
+  };
+
+  const filtered = Boolean(q || from || to);
+  const total = data ? data.total : 0;
+  const firstShown = total === 0 ? 0 : page * PAGE_SIZE + 1;
+  const lastShown = Math.min(total, (page + 1) * PAGE_SIZE);
+  const lastPage = Math.max(0, Math.ceil(total / PAGE_SIZE) - 1);
 
   return (
     <section aria-labelledby="events-title">
       <div className="page-head">
-        <h1 id="events-title">Events</h1>
-        {user?.role === 'ORGANISER' && <Link className="btn btn-secondary" to="/events/new">Create event</Link>}
+        <div>
+          <h1 id="events-title">Events</h1>
+          <p className="muted">Seat counts update every 10 seconds and when you return to this tab.</p>
+        </div>
+        {user?.role === 'ORGANISER' && <Link className="btn btn-secondary" to="/organiser">Create an event</Link>}
       </div>
-      <p className="muted">Seat counts refresh every 5 seconds and after every hold, confirmation or cancellation.</p>
 
-      {notice && <Notice kind={notice.kind} onDismiss={() => setNotice(null)}>{notice.text}</Notice>}
-      {loadError && <Notice kind="error">Could not load events: {loadError}</Notice>}
+      <form className="card-plain filters" role="search" aria-label="Find events" onSubmit={apply}>
+        <div className="field filter-search">
+          <label htmlFor="f-q">Search</label>
+          <input id="f-q" type="search" maxLength={100} placeholder="Event name or venue"
+                 value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />
+        </div>
+        <div className="field">
+          <label htmlFor="f-from">From</label>
+          <input id="f-from" type="date" value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} />
+        </div>
+        <div className="field">
+          <label htmlFor="f-to">To</label>
+          <input id="f-to" type="date" value={draft.to}
+                 aria-invalid={filterError ? 'true' : undefined} aria-describedby={filterError ? 'f-error' : undefined}
+                 onChange={(e) => setDraft({ ...draft, to: e.target.value })} />
+        </div>
+        <div className="actions filter-actions">
+          <button type="submit" className="btn btn-primary">Apply</button>
+          {filtered && <button type="button" className="btn btn-secondary" onClick={clear}>Clear</button>}
+        </div>
+        {filterError && <p id="f-error" className="field-error filter-error">{filterError}</p>}
+      </form>
 
-      {events === null && !loadError && <p className="muted">Loading events...</p>}
-      {events && events.length === 0 && (
-        <p>No events yet.{user?.role === 'ORGANISER' ? ' Create the first one.' : ' Check back later.'}</p>
+      {error && (
+        <Notice kind="error" action={<button type="button" className="btn btn-secondary btn-small" onClick={refresh}>Try again</button>}>
+          Could not load events. {error}
+        </Notice>
       )}
-      {events && events.length > 0 && (
+
+      {data === null && !error && (
+        <div aria-busy="true" aria-label="Loading events" className="stack section">
+          <div className="skeleton" />
+          <div className="skeleton" />
+          <div className="skeleton" />
+        </div>
+      )}
+
+      {data && (
+        <p className="muted small results-count" role="status">
+          {total === 0 ? 'No events found.' : `Showing ${firstShown} to ${lastShown} of ${total} ${total === 1 ? 'event' : 'events'}.`}
+        </p>
+      )}
+
+      {data && total === 0 && (
+        <div className="empty">
+          <h2>{filtered ? 'No events match these filters' : 'No events yet'}</h2>
+          <p className="muted">
+            {filtered
+              ? 'Try a different search or date range.'
+              : user?.role === 'ORGANISER' ? 'Create and publish the first event from your organiser dashboard.' : 'New events appear here when organisers publish them.'}
+          </p>
+          <div className="actions">
+            {filtered && <button type="button" className="btn btn-secondary" onClick={clear}>Clear filters</button>}
+            {!filtered && user?.role === 'ORGANISER' && <Link className="btn btn-primary" to="/organiser">Create an event</Link>}
+          </div>
+        </div>
+      )}
+
+      {data && data.events.length > 0 && (
         <ul className="event-list">
-          {events.map((event) => (
-            <EventItem
-              key={event.id}
-              event={event}
-              myHolds={holds.filter((h) => h.eventId === event.id)}
-              onChanged={onChanged}
-            />
-          ))}
+          {data.events.map((event) => <EventRow key={event.id} event={event} />)}
         </ul>
+      )}
+
+      {data && total > PAGE_SIZE && (
+        <nav className="pagination" aria-label="Event pages">
+          <button type="button" className="btn btn-secondary" disabled={page === 0} onClick={() => goTo(page - 1)}>
+            Previous
+          </button>
+          <span className="muted">Page {page + 1} of {lastPage + 1}</span>
+          <button type="button" className="btn btn-secondary" disabled={page >= lastPage} onClick={() => goTo(page + 1)}>
+            Next
+          </button>
+        </nav>
       )}
     </section>
   );

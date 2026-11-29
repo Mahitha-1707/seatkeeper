@@ -124,14 +124,57 @@ export async function me() {
 
 // ---------------------------------------------------------------- events
 
-export async function listEvents() {
-  return (await request('GET', '/events')).data;
+/** params: { q, from, to (ISO instants), page, size }. Empty values are left out. */
+export async function listEvents(params = {}) {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+  });
+  const suffix = qs.toString() ? `?${qs}` : '';
+  return (await request('GET', `/events${suffix}`)).data;
 }
 
-// The API creates DRAFT events by default; this form has no separate publish step yet,
-// so it publishes on creation to keep its existing behaviour.
-export async function createEvent(name, capacity) {
-  return (await request('POST', '/events', { body: { name, capacity, publish: true } })).data;
+export async function getEvent(id) {
+  return (await request('GET', `/events/${id}`)).data;
+}
+
+/** payload: { name, capacity, startsAt (ISO UTC or null), venue, online, description, publish } */
+export async function createEvent(payload) {
+  return (await request('POST', '/events', { body: payload })).data;
+}
+
+export async function publishEvent(id) {
+  return (await request('POST', `/events/${id}/publish`)).data;
+}
+
+export async function organiserEvents() {
+  return (await request('GET', '/organiser/events')).data;
+}
+
+export async function attendees(eventId, q) {
+  const suffix = q ? `?q=${encodeURIComponent(q)}` : '';
+  return (await request('GET', `/organiser/events/${eventId}/attendees${suffix}`)).data;
+}
+
+/**
+ * Downloads the attendee CSV. The API needs the bearer token, so a plain link cannot be used:
+ * fetch the file, then hand it to the browser as a download.
+ */
+export async function downloadAttendeesCsv(eventId, q) {
+  const suffix = q ? `?q=${encodeURIComponent(q)}` : '';
+  const res = await fetch(`/api/organiser/events/${eventId}/attendees.csv${suffix}`, {
+    headers: { Authorization: `Bearer ${getToken()}` },
+  });
+  if (!res.ok) throw new ApiError(res.status, res.status === 404 ? 'EVENT_NOT_FOUND' : `HTTP_${res.status}`, 'Download failed.');
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `event-${eventId}-attendees.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 export async function holdSeats(eventId, quantity) {
