@@ -57,7 +57,18 @@ public class BookingService {
                       LocalDateTime createdAt, LocalDateTime cancelledAt) {
     }
 
-    record StoredConfirmation(long holdId, int status, String body) {
+    record StoredConfirmation(long holdId, String requestHash, int status, String body) {
+    }
+
+    /** Idempotency records are scoped to (user, operation, key). */
+    static final String OP_CONFIRM_HOLD = "CONFIRM_HOLD";
+
+    /**
+     * Fingerprint of a confirm request. The request has no body; it is fully identified by the
+     * operation and the hold id in the path, so that is what is hashed.
+     */
+    static String confirmFingerprint(long holdId) {
+        return com.seatkeeper.auth.Tokens.hash(OP_CONFIRM_HOLD + ":" + holdId);
     }
 
     /** Result of a confirm call: the exact HTTP status and JSON body to send. */
@@ -223,19 +234,19 @@ public class BookingService {
         body.put("createdAt", Times.utc(now).toString());
         String responseBody = toJson(body);
 
-        // 6. Persist the successful response under (user_id, idempotency_key).
+        // 6. Persist the successful response under (user_id, operation, idempotency_key) with its fingerprint.
         jdbc.update("""
-                INSERT INTO confirmations (user_id, idempotency_key, hold_id, booking_id,
+                INSERT INTO confirmations (user_id, idempotency_key, operation, request_hash, hold_id, booking_id,
                                            response_status, response_body, created_at)
-                VALUES (?, ?, ?, ?, 201, ?, ?)
-                """, me.id(), key, holdId, bookingId, responseBody, now);
+                VALUES (?, ?, ?, ?, ?, ?, 201, ?, ?)
+                """, me.id(), key, OP_CONFIRM_HOLD, confirmFingerprint(holdId), holdId, bookingId, responseBody, now);
         return new ConfirmResult(201, responseBody, false);
     }
 
     private ConfirmResult replayOrReject(StoredConfirmation stored, long holdId) {
-        if (stored.holdId() != holdId) {
+        if (!stored.requestHash().equals(confirmFingerprint(holdId))) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "IDEMPOTENCY_KEY_REUSED",
-                    "This Idempotency-Key was already used to confirm a different hold.");
+                    "This Idempotency-Key was already used for a different request.");
         }
         return new ConfirmResult(stored.status(), stored.body(), true);
     }
@@ -362,10 +373,13 @@ public class BookingService {
 
     private Optional<StoredConfirmation> findConfirmation(long userId, String key) {
         return jdbc.query(
-                "SELECT hold_id, response_status, response_body FROM confirmations WHERE user_id = ? AND idempotency_key = ?",
-                (rs, i) -> new StoredConfirmation(rs.getLong("hold_id"), rs.getInt("response_status"),
-                        rs.getString("response_body")),
-                userId, key).stream().findFirst();
+                """
+                SELECT hold_id, request_hash, response_status, response_body FROM confirmations
+                WHERE user_id = ? AND operation = ? AND idempotency_key = ?
+                """,
+                (rs, i) -> new StoredConfirmation(rs.getLong("hold_id"), rs.getString("request_hash"),
+                        rs.getInt("response_status"), rs.getString("response_body")),
+                userId, OP_CONFIRM_HOLD, key).stream().findFirst();
     }
 
     private String toJson(Object value) {
