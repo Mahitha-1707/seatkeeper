@@ -199,7 +199,7 @@ I approved switching it on. No code change: only Render settings on `seatkeeper-
 `main` fast-forwarded from `4f16ce7` to `7901668`.
 - Render log: `Successfully applied 1 migration to schema defaultdb, now at version v8`. Production reports `passwordReset: true`; the new pages (operator details, Resend listed) are served.
 - Production smoke test: 25 of 25. A reset request for an address with no account returns the normal 202 response and sends nothing.
-- From now on, real-delivery tests use the owner's own inbox (mahithamohank@gmail.com).
+- From now on, real-delivery tests use the owner's own Gmail inbox.
 
 ## Launch status
 
