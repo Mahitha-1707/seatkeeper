@@ -10,33 +10,63 @@ Organisers create events (a workshop, for example) with a fixed seat capacity. S
 
 ```
 snovasys/
-├── README.md, PROMPTS.md, Dockerfile, .env.example, .gitignore
-├── database/
-│   ├── 01_create_database_and_user.sql   run once in Workbench as root
-│   ├── 02_verify.sql                     inspection and invariant queries
-│   └── 03_make_organiser.sql             promote a user to organiser
-├── backend/
-│   ├── pom.xml, mvnw, mvnw.cmd, .mvn/wrapper/
-│   └── src/
-│       ├── main/java/com/seatkeeper/
-│       │   ├── SeatkeeperApplication.java
-│       │   ├── auth/      AuthController, AuthService, AuthUser, SecurityConfig,
-│       │   │              TokenAuthenticationFilter, Tokens, OrganiserBootstrap
-│       │   ├── booking/   BookingController, BookingService, EventController, Inventory
-│       │   └── common/    ApiException, GlobalExceptionHandler, SpaWebConfig, Times
-│       ├── main/resources/
-│       │   ├── application.properties
-│       │   └── db/migration/V1__create_schema.sql
-│       └── test/
-│           ├── java/com/seatkeeper/   ConcurrencyIT, ExpiryIT, SecurityIT, support/
-│           └── resources/application-test.properties
-└── frontend/
-    ├── package.json, vite.config.js, index.html, public/favicon.svg
-    └── src/
-        ├── main.jsx, App.jsx, api.js, auth.jsx, clock.js, hooks.js, styles.css
-        ├── components/  Header, Footer, HoldPanel, Notice
-        └── pages/       Login, Signup, Events, CreateEvent, MyBookings, Privacy, Terms, NotFound
+├── README.md, PROMPTS.md, Dockerfile, .env.example
+├── database/   01_create_database_and_user.sql, 02_verify.sql, 03_make_organiser.sql
+├── backend/    Spring Boot API: pom.xml, mvnw; src/main/java/com/seatkeeper/{auth,booking,email,common}
+│               Flyway migrations V1 to V8 in src/main/resources/db/migration; integration tests in src/test
+└── frontend/   React app: src/{pages,components}, styles.css
 ```
+
+## Quick start (any computer)
+
+You need **JDK 21**, **Node.js 22** (with npm) and **MySQL 8.0 or newer** running locally. No IDE is required, and no email setup: email codes are off by default, so signup is one step.
+
+**1. Create the databases and the app user** (once, as a MySQL admin). Open `database/01_create_database_and_user.sql`, replace `CHANGE_ME_APP_PASSWORD` with a password of your own, then run:
+
+```bash
+mysql -u root -p < database/01_create_database_and_user.sql
+```
+
+**2. Start the backend** on http://localhost:8080. Flyway creates every table on first start.
+
+macOS or Linux:
+```bash
+cd backend
+DB_PASSWORD='your-password' ./mvnw spring-boot:run
+```
+
+Windows PowerShell:
+```powershell
+cd backend
+$env:DB_PASSWORD = 'your-password'
+.\mvnw.cmd spring-boot:run
+```
+
+**3. Start the frontend** in a second terminal, then open http://localhost:5173. Vite forwards `/api` to the backend.
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+**4. Try it.** Sign up and choose **Organiser**, create an event and tick **Publish now**. In a private window, sign up with another email and choose **Attendee**, hold seats, then confirm.
+
+**5. Run the tests** (63+ integration tests on real MySQL, using the `seatbook_test` database from step 1):
+
+```bash
+cd backend
+DB_PASSWORD='your-password' ./mvnw test        # Windows: $env:DB_PASSWORD = '...'; .\mvnw.cmd test
+```
+
+**Docker instead of steps 2 and 3:** the root `Dockerfile` builds the frontend into the backend and serves both on port 8080 (it is what the staging service on Render builds). Point it at any MySQL 8 database:
+
+```bash
+docker build -t seatkeeper .
+docker run -p 8080:8080 -e DB_URL='jdbc:mysql://HOST:3306/seatbook?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true' -e DB_USERNAME=seatbook_app -e DB_PASSWORD='your-password' seatkeeper
+```
+
+Optional settings (email codes, organiser seeding, separate migration user) are listed under [Environment variables](#environment-variables). The sections below describe the same setup step by step with MySQL Workbench, Spring Tools and VS Code.
 
 ## Local ports and startup order
 
@@ -150,7 +180,7 @@ All endpoints except signup, login and health need `Authorization: Bearer <token
 Another user's hold or booking ID returns 404, the same as an ID that does not exist.
 
 ### Email verification (on in production; off by default in code)
-With `EMAIL_VERIFICATION_ENABLED=false` (the default) signup is one step and the `/api/auth/signup/*` endpoints return 404. With it on, signup is: name and email, a 6-digit code sent by email, then a password. `POST /api/auth/signup` is then refused with 403.
+With `EMAIL_VERIFICATION_ENABLED=false` (the default) signup is one step and the `/api/auth/signup/*` endpoints return 404. Password reset by emailed code has its own switch, `PASSWORD_RESET_ENABLED`, which follows `EMAIL_VERIFICATION_ENABLED` unless set; with reset off the `/api/auth/password-reset/*` endpoints return 404 and the page points to support. Production runs with signup codes off and reset on during judging, so test scripts can create accounts in one step. With it on, signup is: name and email, a 6-digit code sent by email, then a password. `POST /api/auth/signup` is then refused with 403.
 - Codes come from `SecureRandom`, are stored only as an HMAC-SHA256 digest keyed by `OTP_HMAC_KEY` (at least 32 characters; startup fails without it), expire after 10 minutes, allow 5 wrong tries, and are single use. A resend replaces the previous code.
 - Limits: one resend per 60 s, 5 codes per email per hour, 20 per IP per hour. Starting signup for an email that already has an account sends a "you already have an account" email instead and returns the same response, so the endpoint does not reveal which emails are registered.
 - Email goes through a transactional outbox (`email_outbox`): the row is written in the same transaction as the code, a worker sends it with retries (30 s, 2 min, 10 min, 30 min) and skips codes that were replaced or used meanwhile.
