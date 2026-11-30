@@ -103,6 +103,12 @@ Staging, with verification switched on (`EMAIL_VERIFICATION_ENABLED=true`, Resen
 - `37d55d4` Privacy, Terms and Support name the operator (K. Mahitha Mohan, an individual), contact support@orbitqo.in, Indian law and the DPDP Act 2023, deletion within 30 days of a request; the Privacy page lists Resend and says what is stored for email codes.
 Checks: backend 57/57; CI runs #51 and #52 passed; local browser reset with the file outbox (old password 401, new 200, notice email written); staging smoke 29/29; real reset on staging: code from the Gmail inbox accepted, new password set, "password changed" email SENT, old password 401, new 200.
 
+### 13. Two account types (30 Nov 2026)
+Judges could not create events, because organiser access was only granted on the server. My idea: two account types chosen at signup, where organisers have only organiser functions and attendees only attendee functions. I kept read-only browsing for organisers because the brief says anyone signed in can list events.
+- `c16e42a` Backend: signup and verified signup take `ATTENDEE` (default, stored as `USER`) or `ORGANISER`; any other value is 400 `INVALID_ROLE`. Hold, confirm, cancel and My bookings are attendee-only in the security rules. `RolesIT` (4 tests), `SecurityIT` and `OtpSignupIT` updated.
+- `ad3090c` UI: account-type choice on signup; organisers land on My events and see View event instead of Book; the event page is read-only for organisers and skips the My bookings call (which would now be 403); route guards send each type to its own home; Terms, Support and README updated.
+Checks: backend 63/63; CI #68 passed; local browser run of both sign-ups, organiser browsing, the read-only event page, both route redirects, and a direct organiser hold refused with 403; staging: organiser hold and My bookings 403, smoke 29/29.
+
 ## Where the AI output was wrong or incomplete
 
 | # | What was wrong | How it came to light | Fix | How it was verified |
