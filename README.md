@@ -115,11 +115,15 @@ All endpoints except signup, login and health need `Authorization: Bearer <token
 | Method | Path | Who | Result |
 | --- | --- | --- | --- |
 | POST | `/api/auth/signup` | anyone | 201 `{token, user}`. Body `{email, password, displayName}`. 403 `VERIFICATION_REQUIRED` when email verification is on |
-| GET | `/api/auth/config` | anyone | `{emailVerification}`: which signup flow the UI shows |
+| GET | `/api/auth/config` | anyone | `{emailVerification, passwordReset}`: which signup and reset flows the UI shows |
 | POST | `/api/auth/signup/start` | anyone | 202 `{challengeId, maskedEmail, expiresAt, resendAvailableAt, serverTime}`. Body `{name, email}`. Emails a 6-digit code |
 | POST | `/api/auth/signup/resend` | anyone | 202, same shape. Body `{challengeId}`. New code; the old one stops working. 429 `RESEND_COOLDOWN` / `RATE_LIMITED` |
 | POST | `/api/auth/signup/verify` | anyone | 200 `{enrollmentToken, maskedEmail, displayName, expiresAt}`. Body `{challengeId, code}`. 400 `INVALID_CODE` with `attemptsLeft`; 410 `CODE_EXPIRED`; 429 `TOO_MANY_ATTEMPTS` |
 | POST | `/api/auth/signup/complete` | anyone | 201 `{token, user}`. Body `{enrollmentToken, password}`. The token works once |
+| POST | `/api/auth/password-reset/start` | anyone | 202, same shape as signup start. Body `{email}`. A code is emailed only if the account exists; the response is identical either way |
+| POST | `/api/auth/password-reset/resend` | anyone | 202. Body `{challengeId}`. Same cooldown and limits as signup (the hourly budget is shared) |
+| POST | `/api/auth/password-reset/verify` | anyone | 200 `{resetToken, maskedEmail, expiresAt}`. Body `{challengeId, code}`. Same errors as signup verify |
+| POST | `/api/auth/password-reset/complete` | anyone | 200 `{token, user}`. Body `{resetToken, password}`. Sets the password, signs out every session, marks the email verified, emails a "password changed" notice |
 | POST | `/api/auth/login` | anyone | 200 `{token, user}` |
 | POST | `/api/auth/logout` | signed in | 204, token revoked |
 | GET | `/api/auth/me` | signed in | current user and role |
@@ -306,6 +310,7 @@ Flyway runs on every backend start. On the first start against an empty database
 | V5 | Event `status` DRAFT/PUBLISHED (default PUBLISHED) | yes, default keeps old inserts visible |
 | V6 | `request_hash` nullable so the previous release can still confirm | yes (tested in `RollbackCompatibilityIT`) |
 | V7 | `users.email_verified_at`, `email_challenges`, `enrollment_grants`, `email_outbox` | yes, additive; the previous release ignores the new tables |
+| V8 | `PASSWORD_RESET` challenge purpose, `password_reset_grants` | yes; the previous release never writes reset rows |
 
 Confirm what ran, in MySQL Workbench or any client:
 ```sql
