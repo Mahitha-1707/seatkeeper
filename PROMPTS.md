@@ -194,6 +194,13 @@ I approved switching it on. No code change: only Render settings on `seatkeeper-
 - Real signup on https://seatkeeper.orbitqo.in: the code reached the Gmail inbox and was accepted; I stopped at the password step because a real account's password is the owner's to choose.
 - The exposed staging key was replaced: a new staging Resend key and a new staging `OTP_HMAC_KEY` were saved (Render's import added them as extra rows, so I deleted the old rows before saving and checked the kept key's prefix against Resend's list). A staging "account exists" email then went out on the first attempt. The old staging key is to be deleted in Resend.
 
+## Production release: password reset and owner details (30 Nov 2026)
+
+`main` fast-forwarded from `4f16ce7` to `7901668`.
+- Render log: `Successfully applied 1 migration to schema defaultdb, now at version v8`. Production reports `passwordReset: true`; the new pages (operator details, Resend listed) are served.
+- Production smoke test: 25 of 25. A reset request for an address with no account returns the normal 202 response and sends nothing.
+- From now on, real-delivery tests use the owner's own inbox (mahithamohank@gmail.com).
+
 ## Launch status
 
 Live at https://seatkeeper.orbitqo.in with the hard-gate release and the redesigned UI. Verified email signup is live in production (Resend, `otp-notify.orbitqo.in`). Password reset by email and the owner details are live. Still pending: a separate least-privilege production database user, rotating the Aiven admin password, making the repository public at the deadline, and the submission form.
