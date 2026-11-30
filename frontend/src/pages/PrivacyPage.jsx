@@ -23,6 +23,7 @@ export default function PrivacyPage() {
         <li><strong>Account details:</strong> your name, email address and account role (attendee or organiser).</li>
         <li><strong>Password:</strong> stored only as a bcrypt hash. We cannot see your password.</li>
         <li><strong>Sign-in token:</strong> a random token kept in your browser&apos;s local storage. Our database stores only a SHA-256 hash of it. It expires after 12 hours or when you log out.</li>
+        <li><strong>Email codes:</strong> when you sign up or reset your password we email you a 6-digit code. We store only a keyed hash of it, with the time and the IP address of the request, to limit how many codes can be requested.</li>
         <li><strong>Bookings:</strong> the events you hold or book, seat counts, times, statuses, and the request keys used to confirm bookings safely.</li>
         <li><strong>Events created by organisers:</strong> name, capacity, date, venue and description.</li>
         <li><strong>Technical logs:</strong> our hosting providers record IP addresses and request details for security and troubleshooting.</li>
@@ -34,6 +35,7 @@ export default function PrivacyPage() {
       <h2>How we use your data</h2>
       <ul>
         <li>To sign you in and keep your account secure.</li>
+        <li>To email you sign-up and password reset codes, and a notice when your password changes. We send no marketing email.</li>
         <li>To hold, confirm and cancel seats, and to show you your own bookings.</li>
         <li>To keep seat counts accurate for everyone.</li>
         <li>To let the organiser of an event you book see your name, email address, seat count and booking reference, so they can run the event. Organisers can download this list for their own events only.</li>
@@ -47,7 +49,7 @@ export default function PrivacyPage() {
       </ul>
 
       <h2>How long we keep it</h2>
-      <p>Account and booking records are kept while your account exists. After that: <Missing value={SITE.retention} what="retention period" />.</p>
+      <p>Account and booking records are kept while your account exists, and are <Missing value={SITE.retention} what="retention period" />.</p>
 
       <h2>Your rights</h2>
       <p>
