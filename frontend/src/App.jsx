@@ -13,6 +13,7 @@ import PrivacyPage from './pages/PrivacyPage.jsx';
 import TermsPage from './pages/TermsPage.jsx';
 import SupportPage from './pages/SupportPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
+import { homeFor } from './components/RoleChoice.jsx';
 
 /** Header, main and footer for every signed-in and public content page. */
 function AppShell() {
@@ -28,11 +29,16 @@ function AppShell() {
   );
 }
 
-function RequireAuth({ children }) {
+/**
+ * Signed-in pages. `role` limits a page to one account type (the server enforces the same rule);
+ * the other type is sent to its own home page instead of a page whose actions it cannot use.
+ */
+function RequireAuth({ children, role }) {
   const { user, loading } = useAuth();
   const location = useLocation();
   if (loading) return <p className="muted" role="status">Loading your account...</p>;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (role && user.role !== role) return <Navigate to={homeFor(user)} replace />;
   return children;
 }
 
@@ -44,12 +50,12 @@ export default function App() {
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route element={<AppShell />}>
-        <Route path="/" element={<Navigate to={user ? '/events' : '/login'} replace />} />
+        <Route path="/" element={<Navigate to={user ? homeFor(user) : '/login'} replace />} />
         <Route path="/events" element={<RequireAuth><EventsPage /></RequireAuth>} />
         <Route path="/events/new" element={<Navigate to="/organiser" replace />} />
         <Route path="/events/:id" element={<RequireAuth><EventDetailsPage /></RequireAuth>} />
-        <Route path="/bookings" element={<RequireAuth><MyBookingsPage /></RequireAuth>} />
-        <Route path="/organiser" element={<RequireAuth><OrganiserPage /></RequireAuth>} />
+        <Route path="/bookings" element={<RequireAuth role="USER"><MyBookingsPage /></RequireAuth>} />
+        <Route path="/organiser" element={<RequireAuth role="ORGANISER"><OrganiserPage /></RequireAuth>} />
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/support" element={<SupportPage />} />

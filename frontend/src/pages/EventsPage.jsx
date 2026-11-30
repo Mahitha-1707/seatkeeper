@@ -19,7 +19,7 @@ function startOfLocalDay(value, addDays = 0) {
   return new Date(y, m - 1, d + addDays).toISOString();
 }
 
-function EventRow({ event }) {
+function EventRow({ event, organiser }) {
   const soldOut = event.available <= 0;
   return (
     <li className="event-row">
@@ -34,7 +34,12 @@ function EventRow({ event }) {
         <p className="availability">
           {soldOut ? <StatusBadge status="SOLD_OUT" /> : availabilityLabel(event)}
         </p>
-        {soldOut ? (
+        {organiser ? (
+          // Organisers browse read-only; booking is for attendee accounts.
+          <Link className="btn btn-secondary" to={`/events/${event.id}`}>
+            View event<span className="visually-hidden">: {event.name}</span>
+          </Link>
+        ) : soldOut ? (
           // No seats left: the booking action is shown but disabled; the title still opens the event.
           <button type="button" className="btn btn-primary" disabled>
             Book seats<span className="visually-hidden">: {event.name} is sold out</span>
@@ -183,7 +188,7 @@ export default function EventsPage() {
 
       {data && data.events.length > 0 && (
         <ul className="event-list">
-          {data.events.map((event) => <EventRow key={event.id} event={event} />)}
+          {data.events.map((event) => <EventRow key={event.id} event={event} organiser={user?.role === 'ORGANISER'} />)}
         </ul>
       )}
 

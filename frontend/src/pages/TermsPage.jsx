@@ -22,7 +22,7 @@ export default function TermsPage() {
       <ul>
         <li>Use a working email address and keep your password private.</li>
         <li>You are responsible for holds and bookings made with your account.</li>
-        <li>New accounts are attendee accounts. Organiser access is approved by the {SITE.product} team.</li>
+        <li>When you sign up you choose an account type, which cannot be changed later. Attendee accounts hold and book seats. Organiser accounts create and publish events and see the attendee list for their own events only; they cannot book seats.</li>
       </ul>
 
       <h2>Holds and bookings</h2>

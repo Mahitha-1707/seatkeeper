@@ -5,6 +5,7 @@ import AuthLayout from '../components/AuthLayout.jsx';
 import PasswordField from '../components/PasswordField.jsx';
 import Notice from '../components/Notice.jsx';
 import { messageFor } from '../errors.js';
+import { homeFor } from '../components/RoleChoice.jsx';
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -46,8 +47,9 @@ export default function LoginPage() {
     if (!validate()) return;
     setBusy(true);
     try {
-      await login(email.trim(), password);
-      navigate(safeReturnPath(location.state?.from), { replace: true });
+      const u = await login(email.trim(), password);
+      // A saved return path wins; otherwise each account type lands on its own home page.
+      navigate(location.state?.from ? safeReturnPath(location.state.from) : homeFor(u), { replace: true });
     } catch (err) {
       // Keep the email; clear nothing else so the user can correct and resubmit.
       setFormError(messageFor(err));

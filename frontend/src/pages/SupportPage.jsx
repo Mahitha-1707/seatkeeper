@@ -23,7 +23,7 @@ export default function SupportPage() {
       <h3>How do I cancel?</h3>
       <p>Open <Link to="/bookings">My bookings</Link> and choose Cancel booking. The seats go back on sale.</p>
       <h3>I want to run events</h3>
-      <p>Organiser access is approved by the {SITE.product} team. Contact us with the email address on your account.</p>
+      <p>Sign up and choose Organiser as the account type. An account keeps the type it was created with, so if you already have an attendee account, sign up again with a different email.</p>
     </article>
   );
 }

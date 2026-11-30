@@ -241,7 +241,7 @@ export default function OrganiserPage() {
     return (
       <div className="empty">
         <h1>Organiser access needed</h1>
-        <p className="muted">Your account can book seats. Organiser access is approved by the SeatKeeper team.</p>
+        <p className="muted">This is an attendee account, which books seats. To run events, sign up again with a different email and choose Organiser.</p>
         <div className="actions"><Link className="btn btn-primary" to="/events">Browse events</Link></div>
       </div>
     );

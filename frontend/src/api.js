@@ -98,8 +98,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ---------------------------------------------------------------- auth
 
-export async function signup(email, password, displayName) {
-  const { data } = await request('POST', '/auth/signup', { body: { email, password, displayName } });
+export async function signup(email, password, displayName, role) {
+  const { data } = await request('POST', '/auth/signup', { body: { email, password, displayName, role } });
   setToken(data.token);
   return data.user;
 }
@@ -122,8 +122,8 @@ export async function signupVerify(challengeId, code) {
   return (await request('POST', '/auth/signup/verify', { body: { challengeId, code } })).data;
 }
 
-export async function signupComplete(enrollmentToken, password) {
-  const { data } = await request('POST', '/auth/signup/complete', { body: { enrollmentToken, password } });
+export async function signupComplete(enrollmentToken, password, role) {
+  const { data } = await request('POST', '/auth/signup/complete', { body: { enrollmentToken, password, role } });
   setToken(data.token);
   return data.user;
 }

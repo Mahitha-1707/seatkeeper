@@ -21,22 +21,31 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener('seatkeeper:signed-out', onSignedOut);
   }, []);
 
+  // Each returns the signed-in user so callers can send organisers and attendees to their own home page.
   const login = useCallback(async (email, password) => {
-    setUser(await api.login(email, password));
+    const u = await api.login(email, password);
+    setUser(u);
+    return u;
   }, []);
 
-  const signup = useCallback(async (email, password, displayName) => {
-    setUser(await api.signup(email, password, displayName));
+  const signup = useCallback(async (email, password, displayName, role) => {
+    const u = await api.signup(email, password, displayName, role);
+    setUser(u);
+    return u;
   }, []);
 
   /** Final step of verified signup: the server creates the account and returns a fresh session. */
-  const completeSignup = useCallback(async (enrollmentToken, password) => {
-    setUser(await api.signupComplete(enrollmentToken, password));
+  const completeSignup = useCallback(async (enrollmentToken, password, role) => {
+    const u = await api.signupComplete(enrollmentToken, password, role);
+    setUser(u);
+    return u;
   }, []);
 
   /** Final step of password reset: every other session is signed out and this one is signed in. */
   const completeReset = useCallback(async (resetToken, password) => {
-    setUser(await api.resetComplete(resetToken, password));
+    const u = await api.resetComplete(resetToken, password);
+    setUser(u);
+    return u;
   }, []);
 
   const logout = useCallback(async () => {

@@ -104,9 +104,15 @@ $env:DB_PASSWORD = "your-app-password"
 .\mvnw.cmd spring-boot:run
 ```
 
-### Organiser setup for the demo
-Public signup always creates role `USER`. Any `role` field in the signup JSON is ignored. Provision an organiser in one of two ways:
-- **Workbench:** sign up in the app, then run `database/03_make_organiser.sql` with that email. The role is read from MySQL on every request, so it applies immediately.
+### Account types: attendee and organiser
+Everyone chooses an account type when signing up, and it cannot be changed later:
+- **Attendee** (sent as `"role": "ATTENDEE"`, the default; stored as `USER`): browse events, hold, confirm and cancel seats, My bookings.
+- **Organiser** (`"role": "ORGANISER"`): create and publish events, see seat numbers and the attendee list for their own events, browse events read-only. Organisers cannot hold or book seats.
+
+The server enforces the split: an organiser calling a hold, confirm, cancel or My bookings endpoint gets 403, and an attendee calling an organiser endpoint gets 403. Any other `role` value is refused with 400 `INVALID_ROLE`. To use both sides, sign up twice with two email addresses.
+
+Organisers can also be provisioned without the app:
+- **Workbench:** run `database/03_make_organiser.sql` with an existing account's email. The role is read from MySQL on every request, so it applies immediately.
 - **Startup variables:** set `ORGANISER_EMAIL` and `ORGANISER_PASSWORD` before starting Spring Boot. The account is created as organiser, or promoted if it exists (its password is not changed).
 
 ### REST endpoints
@@ -114,12 +120,12 @@ All endpoints except signup, login and health need `Authorization: Bearer <token
 
 | Method | Path | Who | Result |
 | --- | --- | --- | --- |
-| POST | `/api/auth/signup` | anyone | 201 `{token, user}`. Body `{email, password, displayName}`. 403 `VERIFICATION_REQUIRED` when email verification is on |
+| POST | `/api/auth/signup` | anyone | 201 `{token, user}`. Body `{email, password, displayName, role}`; `role` is `ATTENDEE` (default) or `ORGANISER`. 403 `VERIFICATION_REQUIRED` when email verification is on |
 | GET | `/api/auth/config` | anyone | `{emailVerification, passwordReset}`: which signup and reset flows the UI shows |
 | POST | `/api/auth/signup/start` | anyone | 202 `{challengeId, maskedEmail, expiresAt, resendAvailableAt, serverTime}`. Body `{name, email}`. Emails a 6-digit code |
 | POST | `/api/auth/signup/resend` | anyone | 202, same shape. Body `{challengeId}`. New code; the old one stops working. 429 `RESEND_COOLDOWN` / `RATE_LIMITED` |
 | POST | `/api/auth/signup/verify` | anyone | 200 `{enrollmentToken, maskedEmail, displayName, expiresAt}`. Body `{challengeId, code}`. 400 `INVALID_CODE` with `attemptsLeft`; 410 `CODE_EXPIRED`; 429 `TOO_MANY_ATTEMPTS` |
-| POST | `/api/auth/signup/complete` | anyone | 201 `{token, user}`. Body `{enrollmentToken, password}`. The token works once |
+| POST | `/api/auth/signup/complete` | anyone | 201 `{token, user}`. Body `{enrollmentToken, password, role}`; `role` as for signup. The token works once |
 | POST | `/api/auth/password-reset/start` | anyone | 202, same shape as signup start. Body `{email}`. A code is emailed only if the account exists; the response is identical either way |
 | POST | `/api/auth/password-reset/resend` | anyone | 202. Body `{challengeId}`. Same cooldown and limits as signup (the hourly budget is shared) |
 | POST | `/api/auth/password-reset/verify` | anyone | 200 `{resetToken, maskedEmail, expiresAt}`. Body `{challengeId, code}`. Same errors as signup verify |
@@ -134,11 +140,11 @@ All endpoints except signup, login and health need `Authorization: Bearer <token
 | GET | `/api/organiser/events` | organiser | your own events (drafts included) with `held`, `booked`, `available` |
 | GET | `/api/organiser/events/{id}/attendees?q=` | the event's organiser | confirmed bookings with name, email, seats, reference |
 | GET | `/api/organiser/events/{id}/attendees.csv?q=` | the event's organiser | the same list as CSV (formula-safe) |
-| POST | `/api/events/{id}/holds` | signed in | 201 `{id, quantity, status, createdAt, expiresAt, serverTime}`; 409 `SOLD_OUT` / `NOT_ENOUGH_SEATS` |
-| POST | `/api/holds/{id}/confirm` | hold owner | header `Idempotency-Key` required. 201 booking; replay returns the same body with `Idempotent-Replayed: true`; 409 `HOLD_EXPIRED` / `HOLD_CANCELLED` / `HOLD_ALREADY_CONFIRMED`; 422 `IDEMPOTENCY_KEY_REUSED` |
-| POST | `/api/holds/{id}/cancel` | hold owner | 200 `{status, seatsReleased, available}`; repeat calls release 0 |
-| POST | `/api/bookings/{id}/cancel` | booking owner | 200 `{status, seatsReleased, available}`; repeat calls release 0 |
-| GET | `/api/me/bookings` | signed in | your own `{holds, bookings, serverTime}` only |
+| POST | `/api/events/{id}/holds` | attendee | 201 `{id, quantity, status, createdAt, expiresAt, serverTime}`; 409 `SOLD_OUT` / `NOT_ENOUGH_SEATS` |
+| POST | `/api/holds/{id}/confirm` | attendee, hold owner | header `Idempotency-Key` required. 201 booking; replay returns the same body with `Idempotent-Replayed: true`; 409 `HOLD_EXPIRED` / `HOLD_CANCELLED` / `HOLD_ALREADY_CONFIRMED`; 422 `IDEMPOTENCY_KEY_REUSED` |
+| POST | `/api/holds/{id}/cancel` | attendee, hold owner | 200 `{status, seatsReleased, available}`; repeat calls release 0 |
+| POST | `/api/bookings/{id}/cancel` | attendee, booking owner | 200 `{status, seatsReleased, available}`; repeat calls release 0 |
+| GET | `/api/me/bookings` | attendee | your own `{holds, bookings, serverTime}` only |
 | GET | `/api/health` | anyone | `{status: "ok"}` |
 
 Another user's hold or booking ID returns 404, the same as an ID that does not exist.
@@ -160,10 +166,9 @@ function Post($path, $body, $headers = @{}) {
   Invoke-RestMethod -Method Post "$base$path" -Headers $headers -ContentType "application/json" -Body ($body | ConvertTo-Json)
 }
 
-# Sign up an organiser-to-be and a regular user
-$org  = Post "/auth/signup" @{ email = "organiser@example.com"; password = "organiser-pass-1"; displayName = "Organiser" }
-$user = Post "/auth/signup" @{ email = "user1@example.com"; password = "user-pass-123"; displayName = "User One" }
-# Promote the organiser: run database/03_make_organiser.sql in Workbench, then:
+# Sign up an organiser and an attendee (email verification off, the local default)
+$org  = Post "/auth/signup" @{ email = "organiser@example.com"; password = "organiser-pass-1"; displayName = "Organiser"; role = "ORGANISER" }
+$user = Post "/auth/signup" @{ email = "user1@example.com"; password = "user-pass-123"; displayName = "User One"; role = "ATTENDEE" }
 $orgH  = @{ Authorization = "Bearer $($org.token)" }
 $userH = @{ Authorization = "Bearer $($user.token)" }
 
@@ -222,7 +227,11 @@ In STS: right-click the project, **Run As > Maven test** (add `DB_PASSWORD` to t
 | `ConcurrencyIT.differentKeysConfirmedConcurrently_createAtMostOneBooking` | 10 keys at once: one booking, nine 409s |
 | `ConcurrencyIT.confirmRacingCancel_exactlyOneWinsAndInventoryReconciles` | 15 rounds of confirm vs cancel: exactly one wins, at most one booking, inventory reconciles |
 | `ConcurrencyIT.repeatedCancellations_releaseSeatsExactlyOnce` | 6 concurrent and then sequential cancels of a hold and of a booking release seats once |
-| `SecurityIT.*` | 401 without a token; signup cannot become organiser; users get 403 on event creation; other users' IDs give 404 and change nothing; My Bookings shows only your rows; logout revokes; password stored as bcrypt; input validation |
+| `SecurityIT.*` | 401 without a token; signup refuses unknown roles; attendees get 403 on event creation; other users' IDs give 404 and change nothing; My Bookings shows only your rows; logout revokes; password stored as bcrypt; input validation |
+| `RolesIT.*` | Organiser signup creates an organiser who can create and browse but gets 403 on hold, confirm, cancel and My bookings (inventory unchanged); attendees get 403 on create, publish and attendee lists; the 403 explains the account type |
+| `OtpSignupIT.*` | Verified signup: hashed single-use codes, wrong-code lock, resend cooldown and budgets, expiry, existing accounts, concurrent verify and complete, outbox retries, role chosen at the last step |
+| `PasswordResetIT.*` | Reset by code: new password, every session revoked, notice email; unknown emails get the same response and no email |
+| `MyBookingsDatesIT.*` | My bookings carries each event's start time, or none when the event has no date |
 
 `ExpiryIT` sets the hold TTL to 10 seconds for that test class only (`@TestPropertySource`); the app uses 120 seconds. Nothing in the tests edits timestamps to force expiry. Latest local result: `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0`, BUILD SUCCESS (twice in a row). See `PROMPTS.md` for every recorded run, including the two failures and their fixes.
 
@@ -251,10 +260,10 @@ Production build: `npm run build` writes `frontend/dist/`. The Dockerfile copies
 ## End-to-end check
 
 1. Start MySQL, then Spring Boot (STS), then `npm run dev` (VS Code).
-2. **Organiser:** at http://localhost:5173/signup create `organiser@example.com`. In Workbench run `database/03_make_organiser.sql` with that email. Reload the app: **Create event** appears in the header. Create `Intro to Spring Boot workshop`, capacity `30`. Log out.
-3. **Regular user:** sign up as `user1@example.com`. The Events page shows `30 of 30 seats available`.
+2. **Organiser:** at http://localhost:5173/signup choose **Organiser** and create `organiser@example.com`. You land on **My events**. Create `Intro to Spring Boot workshop`, capacity `30`, and publish it. Log out.
+3. **Attendee:** sign up with **Attendee** as `user1@example.com`. The Events page shows `30 of 30 seats available`.
 4. **Hold:** set Seats to 2 and click **Hold 2 seats**. The count changes to `28 of 30` and a panel shows a 2:00 countdown.
-5. **Confirm:** click **Confirm 2 seats**. A message shows the booking number.
+5. **Confirm:** click **Confirm booking**. A message shows the booking number.
 6. **Verify in the UI:** open **My bookings**: the booking is listed as Confirmed with 2 seats. Events still shows `28 of 30`.
 7. **Verify in Workbench:** run `database/02_verify.sql`. Section 5 shows the event with `seats_booked = 2`, `available = 28`; section 7 lists the booking; section 8 the stored confirmation; section 9 returns no rows.
 8. Optional: hold 1 seat and wait 2 minutes. The countdown ends, the message says the hold expired, and availability returns to 28 without any action.

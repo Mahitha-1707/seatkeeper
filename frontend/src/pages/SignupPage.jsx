@@ -6,6 +6,7 @@ import { msUntil, syncClock } from '../clock.js';
 import AuthLayout from '../components/AuthLayout.jsx';
 import PasswordField from '../components/PasswordField.jsx';
 import Notice from '../components/Notice.jsx';
+import RoleChoice, { homeFor } from '../components/RoleChoice.jsx';
 import { messageFor } from '../errors.js';
 import { useTick } from '../hooks.js';
 
@@ -28,6 +29,7 @@ function DirectSignup() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [role, setRole] = useState('ATTENDEE');
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -48,8 +50,8 @@ function DirectSignup() {
     if (!validate()) return;
     setBusy(true);
     try {
-      await signup(email.trim(), password, name.trim());
-      navigate('/events', { replace: true });
+      const u = await signup(email.trim(), password, name.trim(), role);
+      navigate(homeFor(u), { replace: true });
     } catch (err) {
       if (err.code === 'EMAIL_TAKEN') setErrors({ email: messageFor(err) });
       else setFormError(messageFor(err));
@@ -66,6 +68,7 @@ function DirectSignup() {
   return (
     <form className="form" onSubmit={onSubmit} noValidate>
       {formError && <Notice kind="error">{formError}</Notice>}
+      <RoleChoice value={role} onChange={setRole} name="signup-role" />
       <div className="field">
         <label htmlFor="signup-name">Full name</label>
         <input id="signup-name" type="text" autoComplete="name" maxLength={100}
@@ -84,7 +87,6 @@ function DirectSignup() {
       <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
         {busy ? 'Creating account...' : 'Create account'}
       </button>
-      <p className="hint">New accounts can book seats. Organiser access is approved by the SeatKeeper team.</p>
     </form>
   );
 }
@@ -96,6 +98,7 @@ function VerifiedSignup() {
   const navigate = useNavigate();
   const heading = useRef(null);
   const [step, setStep] = useState('email');
+  const [role, setRole] = useState('ATTENDEE');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [challenge, setChallenge] = useState(null);
@@ -183,8 +186,8 @@ function VerifiedSignup() {
     setErrors({});
     setBusy(true);
     try {
-      await completeSignup(grant, password);
-      navigate('/events', { replace: true });
+      const u = await completeSignup(grant, password, role);
+      navigate(homeFor(u), { replace: true });
     } catch (err) {
       if (['ENROLLMENT_EXPIRED', 'INVALID_ENROLLMENT'].includes(err.code)) {
         setStep('email');
@@ -218,6 +221,7 @@ function VerifiedSignup() {
 
       {step === 'email' && (
         <form className="form" onSubmit={onStart} noValidate>
+          <RoleChoice value={role} onChange={setRole} name="v-role" />
           <div className="field">
             <label htmlFor="v-name">Full name</label>
             <input id="v-name" type="text" autoComplete="name" maxLength={100} value={name}
@@ -266,7 +270,7 @@ function VerifiedSignup() {
 
       {step === 'password' && (
         <form className="form" onSubmit={onComplete} noValidate>
-          <p className="muted small">Email confirmed for {challenge?.maskedEmail}.</p>
+          <p className="muted small">Email confirmed for {challenge?.maskedEmail}. Account type: {role === 'ORGANISER' ? 'Organiser' : 'Attendee'}.</p>
           <PasswordField id="v-password" label="Password" autoComplete="new-password" value={password}
                          onChange={(e) => setPassword(e.target.value)}
                          hint="8 to 72 characters. Long passphrases are welcome." error={errors.password} />
@@ -292,7 +296,7 @@ export default function SignupPage() {
   return (
     <AuthLayout
       title="Create your account"
-      subtitle="Hold and book seats in a few steps."
+      subtitle="Book seats as an attendee, or run events as an organiser."
       alt={<p>Already have an account? <Link to="/login">Log in</Link></p>}
     >
       {config === null && <p className="muted auth-body" role="status">Loading...</p>}

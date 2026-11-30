@@ -8,6 +8,7 @@ import { usePageTitle, usePolling } from '../hooks.js';
 import HoldPanel from '../components/HoldPanel.jsx';
 import Notice from '../components/Notice.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
+import { useAuth } from '../auth.jsx';
 
 const POLL_MS = 5000;
 // Mirrors the server limit (app.limits.max-seats-per-hold); the server is the authority.
@@ -43,6 +44,9 @@ function QuantityPicker({ value, max, onChange }) {
 
 export default function EventDetailsPage() {
   const { id } = useParams();
+  const { user } = useAuth();
+  // Organisers see the event read-only: they cannot hold seats, and My bookings is attendee-only.
+  const organiser = user?.role === 'ORGANISER';
   const [event, setEvent] = useState(null);
   const [holds, setHolds] = useState([]);
   const [loadError, setLoadError] = useState(null);
@@ -54,16 +58,18 @@ export default function EventDetailsPage() {
 
   const refresh = useCallback(async () => {
     try {
-      const [e, mine] = await Promise.all([api.getEvent(id), api.myBookings()]);
-      syncClock(mine.serverTime);
+      const [e, mine] = await Promise.all([api.getEvent(id), organiser ? null : api.myBookings()]);
+      if (mine) {
+        syncClock(mine.serverTime);
+        setHolds(mine.holds.filter((h) => h.status === 'HELD' && String(h.eventId) === String(id)));
+      }
       setEvent(e);
-      setHolds(mine.holds.filter((h) => h.status === 'HELD' && String(h.eventId) === String(id)));
       setLoadError(null);
     } catch (err) {
       if (err.code === 'EVENT_NOT_FOUND') setNotFound(true);
       else setLoadError(messageFor(err));
     }
-  }, [id]);
+  }, [id, organiser]);
 
   usePolling(refresh, POLL_MS);
 
@@ -150,7 +156,7 @@ export default function EventDetailsPage() {
         </div>
 
         <aside className="card stack" aria-labelledby="book-title">
-          <h2 id="book-title">Book seats</h2>
+          <h2 id="book-title">{organiser ? 'Seats' : 'Book seats'}</h2>
           <div>
             <p className="availability" aria-live="polite">
               {soldOut ? <StatusBadge status="SOLD_OUT" /> : availabilityLabel(event)}
@@ -161,7 +167,12 @@ export default function EventDetailsPage() {
 
           {holds.map((hold) => <HoldPanel key={hold.id} hold={hold} onChanged={onChanged} />)}
 
-          {hasActiveHold ? (
+          {organiser ? (
+            <div className="stack">
+              <p className="muted">Organiser accounts manage events and cannot book seats. To book, sign in with an attendee account.</p>
+              <Link className="btn btn-secondary btn-block" to="/organiser">Go to my events</Link>
+            </div>
+          ) : hasActiveHold ? (
             <p className="hint">You can have one active hold per event. Confirm or cancel it to hold different seats.</p>
           ) : soldOut ? (
             <p className="muted">All seats are taken or on hold. Seats from expired or cancelled holds return here automatically, so check back shortly.</p>

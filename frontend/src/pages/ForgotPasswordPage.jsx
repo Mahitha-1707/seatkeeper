@@ -9,6 +9,7 @@ import PasswordField from '../components/PasswordField.jsx';
 import { messageFor } from '../errors.js';
 import { useTick } from '../hooks.js';
 import { SITE } from '../siteConfig.js';
+import { homeFor } from '../components/RoleChoice.jsx';
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -131,8 +132,8 @@ function ResetByEmail() {
     setErrors({});
     setBusy(true);
     try {
-      await completeReset(grant, password);
-      navigate('/events', { replace: true });
+      const u = await completeReset(grant, password);
+      navigate(homeFor(u), { replace: true });
     } catch (err) {
       if (['RESET_EXPIRED', 'INVALID_RESET'].includes(err.code)) {
         setStep('email');
