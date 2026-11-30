@@ -210,6 +210,12 @@ Production used the Aiven admin account (`avnadmin`) for everything. Now:
 - My first save in Render did not take effect, and I did not check straight away; the second save was confirmed by Render's "Updated environment variables" notice. After the switch, MySQL showed 5 connections from `sk_prod_app` and none from the app as `avnadmin`. Production smoke test: 25 of 25.
 - With nothing else using it (staging runs as `sk_staging_app`), the `avnadmin` password was reset in the Aiven console; the old password is now refused (`Access denied`), and my temporary copy was deleted.
 
+## Production release: dark theme (30 Nov 2026)
+
+I asked for a dark restyle (near-black page, graphite cards, brushed-silver primary actions, glass only on the sticky header and dialogs, restrained clay buttons, status colours always paired with text). `404ecea` changes `styles.css` (new tokens, every component restyled once, date inputs now styled) and a few components: the hold panel groups seats, time left and Confirm booking; an expired hold offers "Hold seats again"; sold-out events show a disabled booking button; Cancel is secondary.
+Checks: lint and build; every text and control colour pair passes WCAG AA (lowest 5.3:1, checked with a script); local browser run of login errors, events list with a wrapped title and a sold-out event, hold, urgent timer, expiry and recovery, confirm, My bookings (active, confirmed, expired), the cancel dialog and organiser validation; no horizontal scroll and 44 px minimum tap targets at 360 and 768 px; CI #61 passed; staging smoke 29/29. `main` fast-forwarded from `e1e945f` to `404ecea`; production serves the new stylesheet with no console errors, and the production smoke test passed 25/25.
+Not changed: My bookings shows "Date to be announced" because `/api/me/bookings` does not return event dates; a backend follow-up.
+
 ## Launch status
 
 Live at https://seatkeeper.orbitqo.in with the hard-gate release and the redesigned UI. Verified email signup is live in production (Resend, `otp-notify.orbitqo.in`). Password reset by email, the owner details, the least-privilege production database users and the admin password rotation are done. Still pending, both for the owner: making the repository public at the deadline, and the submission form (due by the end of Friday 4 December 2026).
