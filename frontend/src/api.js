@@ -128,6 +128,26 @@ export async function signupComplete(enrollmentToken, password) {
   return data.user;
 }
 
+// ---- password reset (email code); used when /api/auth/config says passwordReset is on
+
+export async function resetStart(email) {
+  return (await request('POST', '/auth/password-reset/start', { body: { email } })).data;
+}
+
+export async function resetResend(challengeId) {
+  return (await request('POST', '/auth/password-reset/resend', { body: { challengeId } })).data;
+}
+
+export async function resetVerify(challengeId, code) {
+  return (await request('POST', '/auth/password-reset/verify', { body: { challengeId, code } })).data;
+}
+
+export async function resetComplete(resetToken, password) {
+  const { data } = await request('POST', '/auth/password-reset/complete', { body: { resetToken, password } });
+  setToken(data.token);
+  return data.user;
+}
+
 export async function login(email, password) {
   const { data } = await request('POST', '/auth/login', { body: { email, password } });
   setToken(data.token);

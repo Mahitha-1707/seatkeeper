@@ -34,6 +34,11 @@ export function AuthProvider({ children }) {
     setUser(await api.signupComplete(enrollmentToken, password));
   }, []);
 
+  /** Final step of password reset: every other session is signed out and this one is signed in. */
+  const completeReset = useCallback(async (resetToken, password) => {
+    setUser(await api.resetComplete(resetToken, password));
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api.logout();
@@ -42,8 +47,8 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  const value = useMemo(() => ({ user, loading, login, signup, completeSignup, logout }),
-    [user, loading, login, signup, completeSignup, logout]);
+  const value = useMemo(() => ({ user, loading, login, signup, completeSignup, completeReset, logout }),
+    [user, loading, login, signup, completeSignup, completeReset, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
