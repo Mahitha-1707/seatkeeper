@@ -34,10 +34,16 @@ function EventRow({ event }) {
         <p className="availability">
           {soldOut ? <StatusBadge status="SOLD_OUT" /> : availabilityLabel(event)}
         </p>
-        <Link className={soldOut ? 'btn btn-secondary' : 'btn btn-primary'} to={`/events/${event.id}`}>
-          {soldOut ? 'View event' : 'Book seats'}
-          <span className="visually-hidden">: {event.name}</span>
-        </Link>
+        {soldOut ? (
+          // No seats left: the booking action is shown but disabled; the title still opens the event.
+          <button type="button" className="btn btn-primary" disabled>
+            Book seats<span className="visually-hidden">: {event.name} is sold out</span>
+          </button>
+        ) : (
+          <Link className="btn btn-primary" to={`/events/${event.id}`}>
+            Book seats<span className="visually-hidden">: {event.name}</span>
+          </Link>
+        )}
       </div>
     </li>
   );

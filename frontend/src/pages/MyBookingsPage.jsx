@@ -43,7 +43,7 @@ function BookingsTable({ rows, caption, onCancel }) {
               </td>
               {onCancel && (
                 <td data-label="Actions">
-                  <button type="button" className="btn btn-danger btn-small" onClick={() => onCancel(b)}>
+                  <button type="button" className="btn btn-secondary btn-small" onClick={() => onCancel(b)}>
                     Cancel booking<span className="visually-hidden"> {bookingRef(b.id)}</span>
                   </button>
                 </td>
@@ -116,7 +116,12 @@ export default function MyBookingsPage() {
         </div>
       </div>
 
-      {notice && <Notice kind={notice.kind} onDismiss={() => setNotice(null)}>{notice.text}</Notice>}
+      {notice && (
+        <Notice kind={notice.kind} onDismiss={() => setNotice(null)}
+                action={notice.recover && <Link className="btn btn-primary btn-small" to={`/events/${notice.recover.eventId}`}>Hold seats again</Link>}>
+          {notice.text}
+        </Notice>
+      )}
       {loadError && (
         <Notice kind="error" action={<button type="button" className="btn btn-secondary btn-small" onClick={refresh}>Try again</button>}>
           Could not load your bookings. {loadError}

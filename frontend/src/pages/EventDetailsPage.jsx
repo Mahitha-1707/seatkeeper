@@ -122,7 +122,17 @@ export default function EventDetailsPage() {
         </div>
       </div>
 
-      {notice && <div className="stack"><Notice kind={notice.kind} onDismiss={() => setNotice(null)}>{notice.text}</Notice></div>}
+      {notice && (
+        <div className="stack">
+          <Notice kind={notice.kind} onDismiss={() => setNotice(null)}
+                  action={notice.recover && !soldOut && !hasActiveHold && (
+                    <button type="button" className="btn btn-primary btn-small"
+                            onClick={() => document.getElementById('qty')?.focus()}>Hold seats again</button>
+                  )}>
+            {notice.text}
+          </Notice>
+        </div>
+      )}
       {loadError && <Notice kind="warning">Seat counts may be out of date. {loadError}</Notice>}
 
       <div className="details-grid section">

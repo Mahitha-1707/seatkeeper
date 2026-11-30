@@ -1,9 +1,9 @@
 // Status is always shown as text; colour is only a supporting cue.
 const STYLE = {
-  HELD: ['On hold', 'badge-info'],
+  HELD: ['On hold', 'badge-warning'],
   CONFIRMED: ['Booking confirmed', 'badge-success'],
   CANCELLED: ['Cancelled', 'badge-neutral'],
-  EXPIRED: ['Hold expired', 'badge-warning'],
+  EXPIRED: ['Hold expired', 'badge-danger'],
   SOLD_OUT: ['Sold out', 'badge-danger'],
   AVAILABLE: ['Seats available', 'badge-success'],
   DRAFT: ['Draft', 'badge-neutral'],

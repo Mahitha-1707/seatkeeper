@@ -4,6 +4,7 @@ import { msUntil } from '../clock.js';
 import { messageFor } from '../errors.js';
 import { bookingRef, formatCountdown, formatTime, seats } from '../format.js';
 import { useTick } from '../hooks.js';
+import StatusBadge from './StatusBadge.jsx';
 
 // Screen readers hear these milestones once each, never the per-second timer.
 const MILESTONES = [60, 30, 10];
@@ -42,9 +43,10 @@ export default function HoldPanel({ hold, onChanged }) {
       onChanged?.({
         kind: 'warning',
         text: `Your hold on ${seats(hold.quantity)} expired at ${formatTime(hold.expiresAt)}, so the seats were released. Hold seats again to book.`,
+        recover: { eventId: hold.eventId },
       });
     }
-  }, [expired, hold.expiresAt, hold.quantity, onChanged]);
+  }, [expired, hold.eventId, hold.expiresAt, hold.quantity, onChanged]);
 
   const onConfirm = async () => {
     setBusy('confirm');
@@ -87,19 +89,31 @@ export default function HoldPanel({ hold, onChanged }) {
 
   return (
     <section className="hold-box stack" aria-label={`Your hold on ${seats(hold.quantity)}`}>
-      <div>
-        <p><strong>{seats(hold.quantity)} on hold</strong> <span className="muted small">for {hold.eventName}</span></p>
-        <p className={secondsLeft <= 30 ? 'hold-timer hold-timer-urgent' : 'hold-timer'}>
-          Hold expires in <time dateTime={hold.expiresAt}>{formatCountdown(remaining)}</time>
-        </p>
-        <p className="hint">Confirm before the timer ends or the seats go back on sale.</p>
+      <div className="hold-head">
+        <StatusBadge status="HELD" />
+        <span className="muted small event-name">{hold.eventName}</span>
       </div>
+      <dl className="hold-stats">
+        <div className="hold-stat">
+          <dt>Seats</dt>
+          <dd className="hold-timer">{hold.quantity}</dd>
+        </div>
+        <div className="hold-stat">
+          <dt>Time left</dt>
+          <dd className={secondsLeft <= 30 ? 'hold-timer hold-timer-urgent' : 'hold-timer'}>
+            <time dateTime={hold.expiresAt}>{formatCountdown(remaining)}</time>
+            {secondsLeft <= 30 && <span className="visually-hidden"> (almost out of time)</span>}
+          </dd>
+        </div>
+      </dl>
+      <p className="hint">Confirm before the timer ends or the seats go back on sale.</p>
       <p className="visually-hidden" aria-live="polite">{announcement}</p>
-      <div className="actions">
-        <button type="button" className="btn btn-primary" onClick={onConfirm} disabled={busy !== null}>
-          {busy === 'confirm' ? 'Confirming...' : retryable ? 'Try again' : `Confirm ${seats(hold.quantity)}`}
+      <div className="hold-actions">
+        <button type="button" className="btn btn-primary" onClick={onConfirm} disabled={busy !== null} aria-busy={busy === 'confirm' || undefined}>
+          {busy === 'confirm' ? 'Confirming...' : retryable ? 'Try again' : 'Confirm booking'}
+          {busy === null && !retryable && <span className="visually-hidden">: {seats(hold.quantity)}</span>}
         </button>
-        <button type="button" className="btn btn-danger" onClick={onCancel} disabled={busy !== null}>
+        <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy !== null} aria-busy={busy === 'cancel' || undefined}>
           {busy === 'cancel' ? 'Cancelling...' : 'Cancel hold'}
         </button>
       </div>
