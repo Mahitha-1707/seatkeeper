@@ -201,6 +201,15 @@ I approved switching it on. No code change: only Render settings on `seatkeeper-
 - Production smoke test: 25 of 25. A reset request for an address with no account returns the normal 202 response and sends nothing.
 - From now on, real-delivery tests use the owner's own Gmail inbox.
 
+## Production database users and admin password rotation (30 Nov 2026)
+
+Production used the Aiven admin account (`avnadmin`) for everything. Now:
+- `sk_prod_app` (runtime): SELECT, INSERT, UPDATE, DELETE on `defaultdb` only. Checked directly: it reads rows, is denied CREATE TABLE, and is denied the staging database.
+- `sk_prod_migrator` (Flyway at startup): the same plus CREATE, DROP, REFERENCES, INDEX, ALTER on `defaultdb` only, matching the staging migrator.
+- Passwords are random, 32 characters, generated locally and never displayed; the owner pasted them into Render.
+- My first save in Render did not take effect, and I did not check straight away; the second save was confirmed by Render's "Updated environment variables" notice. After the switch, MySQL showed 5 connections from `sk_prod_app` and none from the app as `avnadmin`. Production smoke test: 25 of 25.
+- With nothing else using it (staging runs as `sk_staging_app`), the `avnadmin` password was reset in the Aiven console; the old password is now refused (`Access denied`), and my temporary copy was deleted.
+
 ## Launch status
 
-Live at https://seatkeeper.orbitqo.in with the hard-gate release and the redesigned UI. Verified email signup is live in production (Resend, `otp-notify.orbitqo.in`). Password reset by email and the owner details are live. Still pending: a separate least-privilege production database user, rotating the Aiven admin password, making the repository public at the deadline, and the submission form.
+Live at https://seatkeeper.orbitqo.in with the hard-gate release and the redesigned UI. Verified email signup is live in production (Resend, `otp-notify.orbitqo.in`). Password reset by email, the owner details, the least-privilege production database users and the admin password rotation are done. Still pending, both for the owner: making the repository public at the deadline, and the submission form (due by the end of Friday 4 December 2026).

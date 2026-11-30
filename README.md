@@ -292,7 +292,7 @@ Staging: **https://seatkeeper-staging.onrender.com** (Render free web service bu
 | Backend | Render web service (Docker, free plan), root directory `backend` | `backend/Dockerfile`; health check `/api/health` |
 | Database | Aiven for MySQL (free plan) | Flyway applies migrations on backend startup |
 
-Backend environment variables on Render: `DB_URL` (`jdbc:mysql://<host>:<port>/defaultdb?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`), `DB_USERNAME`, `DB_PASSWORD`, `DB_POOL_SIZE=5`, `ORGANISER_EMAIL`, `ORGANISER_PASSWORD`, `JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k`.
+Backend environment variables on Render: `DB_URL` (`jdbc:mysql://<host>:<port>/defaultdb?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`), `DB_USERNAME`/`DB_PASSWORD` (runtime user `sk_prod_app`: SELECT, INSERT, UPDATE, DELETE on `defaultdb` only), `FLYWAY_DB_USERNAME`/`FLYWAY_DB_PASSWORD` (migration user `sk_prod_migrator`: adds CREATE, DROP, REFERENCES, INDEX, ALTER), `DB_POOL_SIZE=5`, the email settings (`EMAIL_VERIFICATION_ENABLED`, `OTP_HMAC_KEY`, `MAIL_MODE`, `MAIL_FROM`, `SMTP_*`), `ORGANISER_EMAIL`, `ORGANISER_PASSWORD`, `JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k`.
 
 To deploy your own copy: create the MySQL database, create the Render service from `backend/` with those variables, then point `destination` in `frontend/vercel.json` at your Render URL and import `frontend/` into Vercel. The free Render plan sleeps after about 15 idle minutes; a 10-minute uptime ping on `/api/health` keeps it awake.
 
