@@ -38,6 +38,38 @@ public final class EmailTemplates {
         return new EmailSender.Message(to, subject, text, html);
     }
 
+    public static EmailSender.Message passwordResetCode(String to, String name, String code, int minutes) {
+        String subject = "Your SeatKeeper password reset code: " + code;
+        String text = "Hello " + name + ",\n\n"
+                + "Your SeatKeeper password reset code is " + code + ".\n"
+                + "It expires in " + minutes + " minutes and can be used once.\n\n"
+                + "If you did not ask to reset your password, you can ignore this email. Your password has not been changed.\n\n"
+                + "SeatKeeper by OrbitQo";
+        String html = wrap(subject,
+                "<p>Hello " + esc(name) + ",</p>"
+                + "<p>Your SeatKeeper password reset code is:</p>"
+                + "<p style=\"font-size:28px;font-weight:700;letter-spacing:4px;color:#14263D;\">" + esc(code) + "</p>"
+                + "<p>It expires in " + minutes + " minutes and can be used once.</p>"
+                + "<p>If you did not ask to reset your password, you can ignore this email. Your password has not been changed.</p>");
+        return new EmailSender.Message(to, subject, text, html);
+    }
+
+    /** Sent after a reset so the owner notices one they did not make. */
+    public static EmailSender.Message passwordChanged(String to, String name) {
+        String subject = "Your SeatKeeper password was changed";
+        String text = "Hello " + name + ",\n\n"
+                + "The password for your SeatKeeper account was just changed, and every device was signed out.\n\n"
+                + "If this was you, there is nothing else to do.\n"
+                + "If it was not you, reset your password at https://seatkeeper.orbitqo.in/forgot-password straight away.\n\n"
+                + "SeatKeeper by OrbitQo";
+        String html = wrap(subject,
+                "<p>Hello " + esc(name) + ",</p>"
+                + "<p>The password for your SeatKeeper account was just changed, and every device was signed out.</p>"
+                + "<p>If this was you, there is nothing else to do.</p>"
+                + "<p>If it was not you, <a href=\"https://seatkeeper.orbitqo.in/forgot-password\">reset your password</a> straight away.</p>");
+        return new EmailSender.Message(to, subject, text, html);
+    }
+
     private static String wrap(String title, String body) {
         return "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>" + esc(title) + "</title></head>"
                 + "<body style=\"margin:0;padding:24px;background:#F6F8FA;font-family:Arial,sans-serif;color:#172635;font-size:16px;line-height:1.5;\">"

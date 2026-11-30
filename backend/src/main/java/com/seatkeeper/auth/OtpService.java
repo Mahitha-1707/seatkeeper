@@ -32,8 +32,11 @@ import com.seatkeeper.email.EmailOutbox;
 import com.seatkeeper.email.EmailTemplates;
 
 /**
- * Email OTP signup: start (send code) -> verify (code becomes a single-use enrollment grant)
- * -> complete (grant + password create the account atomically).
+ * Email codes for two purposes, sharing hashing, limits and the outbox:
+ * - signup: start (send code) -> verify (code becomes a single-use enrollment grant)
+ *   -> complete (grant + password create the account atomically);
+ * - password reset: start (send code if the account exists) -> verify (single-use reset grant)
+ *   -> complete (new password, every session revoked, notice email, fresh session).
  *
  * Codes come from SecureRandom and only HMAC-SHA256(key, challengeId|email|purpose|code) is
  * stored; the key is a secret (OTP_HMAC_KEY). Limits are enforced in MySQL under a named lock
@@ -46,6 +49,7 @@ import com.seatkeeper.email.EmailTemplates;
 public class OtpService {
 
     static final String PURPOSE_SIGNUP = "SIGNUP";
+    static final String PURPOSE_RESET = "PASSWORD_RESET";
     private static final Pattern CODE = Pattern.compile("^\\d{6}$");
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -99,6 +103,9 @@ public class OtpService {
     public record VerifyResult(String enrollmentToken, String maskedEmail, String displayName, Instant expiresAt) {
     }
 
+    public record ResetVerifyResult(String resetToken, String maskedEmail, Instant expiresAt) {
+    }
+
     record Challenge(long id, String email, String displayName, String digest, LocalDateTime expiresAt, int attempts,
                      int maxAttempts, LocalDateTime consumedAt, LocalDateTime supersededAt) {
     }
@@ -113,30 +120,46 @@ public class OtpService {
         if (name.isEmpty() || name.length() > 100) {
             throw ApiException.badRequest("INVALID_NAME", "Enter your name (up to 100 characters).");
         }
-        return issue(email, name, ip);
+        return issue(email, name, ip, PURPOSE_SIGNUP);
     }
 
     @Transactional
     public StartResult resend(long challengeId, String ip) {
-        requireEnabled();
-        Challenge c = find(challengeId, false)
-                .orElseThrow(() -> ApiException.notFound("CHALLENGE_NOT_FOUND", "Start again: enter your email."));
-        return issue(c.email(), c.displayName(), ip);
+        return resend(challengeId, ip, PURPOSE_SIGNUP);
     }
 
-    private StartResult issue(String email, String name, String ip) {
+    /** Same response whether or not the email has an account; a code is only sent when it does. */
+    @Transactional
+    public StartResult startReset(String rawEmail, String ip) {
+        requireEnabled();
+        return issue(AuthService.normaliseEmail(rawEmail), "", ip, PURPOSE_RESET);
+    }
+
+    @Transactional
+    public StartResult resendReset(long challengeId, String ip) {
+        return resend(challengeId, ip, PURPOSE_RESET);
+    }
+
+    private StartResult resend(long challengeId, String ip, String purpose) {
+        requireEnabled();
+        Challenge c = find(challengeId, false, purpose)
+                .orElseThrow(() -> ApiException.notFound("CHALLENGE_NOT_FOUND", "Start again: enter your email."));
+        return issue(c.email(), c.displayName(), ip, purpose);
+    }
+
+    private StartResult issue(String email, String name, String ip, String purpose) {
         lockEmail(email);
         LocalDateTime now = dbNow();
 
         // Resend cooldown, per email.
         // MAX() over no rows is a single NULL; queryForObject returns null for it.
         LocalDateTime last = jdbc.queryForObject("SELECT MAX(created_at) FROM email_challenges WHERE email = ? AND purpose = ?",
-                LocalDateTime.class, email, PURPOSE_SIGNUP);
+                LocalDateTime.class, email, purpose);
         if (last != null && last.plusSeconds(resendCooldownSeconds).isAfter(now)) {
             throw tooMany("RESEND_COOLDOWN", "Wait a moment before requesting another code.",
                     Duration.between(now, last.plusSeconds(resendCooldownSeconds)));
         }
-        // Aggregate budgets over the last hour. Every send counts, including resends.
+        // Aggregate budgets over the last hour, shared by both purposes. Every send counts, including resends.
         LocalDateTime hourAgo = now.minusHours(1);
         checkBudget("SELECT COUNT(*), MIN(created_at) FROM email_challenges WHERE email = ? AND created_at > ?",
                 email, hourAgo, maxSendsPerEmail, now);
@@ -147,13 +170,21 @@ public class OtpService {
 
         // A new code invalidates every earlier unused code for this email.
         jdbc.update("UPDATE email_challenges SET superseded_at = ? WHERE email = ? AND purpose = ?"
-                + " AND consumed_at IS NULL AND superseded_at IS NULL", now, email, PURPOSE_SIGNUP);
+                + " AND consumed_at IS NULL AND superseded_at IS NULL", now, email, purpose);
 
-        boolean accountExists = Boolean.TRUE.equals(jdbc.queryForObject(
-                "SELECT EXISTS(SELECT 1 FROM users WHERE email = ?)", Boolean.class, email));
+        String accountName = jdbc.query("SELECT display_name FROM users WHERE email = ?",
+                (rs, i) -> rs.getString(1), email).stream().findFirst().orElse(null);
+        boolean accountExists = accountName != null;
+        boolean reset = PURPOSE_RESET.equals(purpose);
+        if (reset && accountExists) {
+            name = accountName;
+        }
+        // Signup sends a code only for a new email; reset only for an existing account.
+        boolean sendCode = reset ? accountExists : !accountExists;
         String code = String.format("%06d", RANDOM.nextInt(1_000_000));
         LocalDateTime expiresAt = now.plusSeconds(codeTtlSeconds);
 
+        String finalName = name;
         var keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement("""
@@ -161,9 +192,9 @@ public class OtpService {
                                                   expires_at, max_attempts)
                     VALUES (?, ?, ?, REPEAT('0', 64), ?, ?, ?, ?)
                     """, Statement.RETURN_GENERATED_KEYS);
-            ps.setString(1, PURPOSE_SIGNUP);
+            ps.setString(1, purpose);
             ps.setString(2, email);
-            ps.setString(3, name);
+            ps.setString(3, finalName);
             ps.setString(4, ip);
             ps.setObject(5, now);
             ps.setObject(6, expiresAt);
@@ -171,12 +202,17 @@ public class OtpService {
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
-        // For an existing account the stored digest is of a code that is never sent, so it cannot be verified.
-        String digestCode = accountExists ? String.format("%06d", RANDOM.nextInt(1_000_000)) : code;
+        // When no code is sent, the stored digest is of a code nobody ever sees, so it cannot be verified.
+        String digestCode = sendCode ? code : String.format("%06d", RANDOM.nextInt(1_000_000));
         jdbc.update("UPDATE email_challenges SET code_digest = ? WHERE id = ?",
-                digest(id, email, PURPOSE_SIGNUP, digestCode), id);
+                digest(id, email, purpose, digestCode), id);
 
-        if (accountExists) {
+        if (reset) {
+            if (sendCode) {
+                outbox.enqueue("RESET_CODE", EmailTemplates.passwordResetCode(email, name, code, codeTtlSeconds / 60), id);
+            }
+            // No account: nothing is sent, so this endpoint cannot be used to email arbitrary addresses.
+        } else if (accountExists) {
             outbox.enqueue("ACCOUNT_EXISTS", EmailTemplates.accountExists(email), null);
         } else {
             outbox.enqueue("SIGNUP_CODE", EmailTemplates.signupCode(email, name, code, codeTtlSeconds / 60), id);
@@ -190,8 +226,38 @@ public class OtpService {
     /** Wrong guesses are counted even though the call fails, hence noRollbackFor. */
     @Transactional(noRollbackFor = ApiException.class)
     public VerifyResult verify(long challengeId, String code) {
+        Challenge c = checkCode(challengeId, code, PURPOSE_SIGNUP);
+        LocalDateTime now = dbNow();
+        String grant = Tokens.newToken();
+        LocalDateTime grantExpires = now.plusSeconds(grantTtlSeconds);
+        jdbc.update("""
+                INSERT INTO enrollment_grants (token_hash, challenge_id, email, display_name, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, Tokens.hash(grant), c.id(), c.email(), c.displayName(), now, grantExpires);
+        return new VerifyResult(grant, mask(c.email()), c.displayName(), Times.utc(grantExpires));
+    }
+
+    @Transactional(noRollbackFor = ApiException.class)
+    public ResetVerifyResult verifyReset(long challengeId, String code) {
+        Challenge c = checkCode(challengeId, code, PURPOSE_RESET);
+        LocalDateTime now = dbNow();
+        // A matching code was only ever sent to an existing account; it may have been deleted since.
+        Long userId = jdbc.query("SELECT id FROM users WHERE email = ?", (rs, i) -> rs.getLong(1), c.email())
+                .stream().findFirst()
+                .orElseThrow(() -> ApiException.notFound("CHALLENGE_NOT_FOUND", "Start again: enter your email."));
+        String grant = Tokens.newToken();
+        LocalDateTime grantExpires = now.plusSeconds(grantTtlSeconds);
+        jdbc.update("""
+                INSERT INTO password_reset_grants (token_hash, challenge_id, user_id, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?)
+                """, Tokens.hash(grant), c.id(), userId, now, grantExpires);
+        return new ResetVerifyResult(grant, mask(c.email()), Times.utc(grantExpires));
+    }
+
+    /** Checks and consumes a code; a wrong guess is counted against the challenge. */
+    private Challenge checkCode(long challengeId, String code, String purpose) {
         requireEnabled();
-        Challenge c = find(challengeId, true)
+        Challenge c = find(challengeId, true, purpose)
                 .orElseThrow(() -> ApiException.notFound("CHALLENGE_NOT_FOUND", "Start again: enter your email."));
         LocalDateTime now = dbNow();
         if (c.consumedAt() != null) {
@@ -209,7 +275,7 @@ public class OtpService {
         }
         jdbc.update("UPDATE email_challenges SET attempts = attempts + 1 WHERE id = ?", c.id());
         boolean match = code != null && CODE.matcher(code.trim()).matches()
-                && MessageDigest.isEqual(digest(c.id(), c.email(), PURPOSE_SIGNUP, code.trim()).getBytes(StandardCharsets.UTF_8),
+                && MessageDigest.isEqual(digest(c.id(), c.email(), purpose, code.trim()).getBytes(StandardCharsets.UTF_8),
                         c.digest().getBytes(StandardCharsets.UTF_8));
         if (!match) {
             int left = c.maxAttempts() - c.attempts() - 1;
@@ -225,13 +291,7 @@ public class OtpService {
         if (consumed != 1) {
             throw ApiException.conflict("CODE_ALREADY_USED", "This code was already used. Request a new one.");
         }
-        String grant = Tokens.newToken();
-        LocalDateTime grantExpires = now.plusSeconds(grantTtlSeconds);
-        jdbc.update("""
-                INSERT INTO enrollment_grants (token_hash, challenge_id, email, display_name, created_at, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, Tokens.hash(grant), c.id(), c.email(), c.displayName(), now, grantExpires);
-        return new VerifyResult(grant, mask(c.email()), c.displayName(), Times.utc(grantExpires));
+        return c;
     }
 
     // ------------------------------------------------------------------ complete
@@ -284,6 +344,42 @@ public class OtpService {
         return new AuthService.Session(auth.issueToken(userId), user);
     }
 
+    /**
+     * Consumes the reset grant and sets the new password in one transaction. Every existing session
+     * is revoked, the address counts as verified (the owner just proved it), and a notice email is queued.
+     */
+    @Transactional
+    public AuthService.Session completeReset(String grant, String password) {
+        requireEnabled();
+        AuthService.validatePassword(password);
+        if (grant == null || grant.isBlank() || grant.length() > 200) {
+            throw ApiException.badRequest("INVALID_RESET", "Request a new reset code.");
+        }
+        String hash = Tokens.hash(grant.trim());
+        record Grant(long userId, LocalDateTime expiresAt, LocalDateTime consumedAt) {
+        }
+        Grant g = jdbc.query("SELECT user_id, expires_at, consumed_at FROM password_reset_grants WHERE token_hash = ? FOR UPDATE",
+                (rs, i) -> new Grant(rs.getLong("user_id"), rs.getObject("expires_at", LocalDateTime.class),
+                        rs.getObject("consumed_at", LocalDateTime.class)), hash).stream().findFirst()
+                .orElseThrow(() -> ApiException.badRequest("INVALID_RESET", "Request a new reset code."));
+        LocalDateTime now = dbNow();
+        if (g.consumedAt() != null) {
+            throw ApiException.conflict("RESET_USED", "This reset was already completed. Log in with your new password.");
+        }
+        if (!g.expiresAt().isAfter(now)) {
+            throw new ApiException(HttpStatus.GONE, "RESET_EXPIRED", "This step timed out. Request a new reset code.");
+        }
+        jdbc.update("UPDATE password_reset_grants SET consumed_at = ? WHERE token_hash = ? AND consumed_at IS NULL", now, hash);
+        jdbc.update("UPDATE users SET password_hash = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?",
+                encoder.encode(password), now, g.userId());
+        jdbc.update("DELETE FROM auth_tokens WHERE user_id = ?", g.userId());
+        AuthUser user = jdbc.queryForObject("SELECT id, email, display_name, role FROM users WHERE id = ?",
+                (rs, i) -> new AuthUser(rs.getLong("id"), rs.getString("email"), rs.getString("display_name"),
+                        rs.getString("role")), g.userId());
+        outbox.enqueue("PASSWORD_CHANGED", EmailTemplates.passwordChanged(user.email(), user.displayName()), null);
+        return new AuthService.Session(auth.issueToken(user.id()), user);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private void requireEnabled() {
@@ -323,13 +419,13 @@ public class OtpService {
         return new ApiException(HttpStatus.TOO_MANY_REQUESTS, code, message, Map.of("retryAfterSeconds", seconds));
     }
 
-    private java.util.Optional<Challenge> find(long id, boolean forUpdate) {
+    private java.util.Optional<Challenge> find(long id, boolean forUpdate, String purpose) {
         return jdbc.query("SELECT id, email, display_name, code_digest, expires_at, attempts, max_attempts, consumed_at,"
                         + " superseded_at FROM email_challenges WHERE id = ? AND purpose = ?" + (forUpdate ? " FOR UPDATE" : ""),
                 (rs, i) -> new Challenge(rs.getLong("id"), rs.getString("email"), rs.getString("display_name"),
                         rs.getString("code_digest"), rs.getObject("expires_at", LocalDateTime.class), rs.getInt("attempts"),
                         rs.getInt("max_attempts"), rs.getObject("consumed_at", LocalDateTime.class),
-                        rs.getObject("superseded_at", LocalDateTime.class)), id, PURPOSE_SIGNUP).stream().findFirst();
+                        rs.getObject("superseded_at", LocalDateTime.class)), id, purpose).stream().findFirst();
     }
 
     private LocalDateTime dbNow() {

@@ -34,7 +34,9 @@ public class SecurityConfig {
             .logout(AbstractHttpConfigurer::disable)
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.POST, "/api/auth/signup", "/api/auth/login", "/api/auth/signup/start",
-                        "/api/auth/signup/resend", "/api/auth/signup/verify", "/api/auth/signup/complete").permitAll()
+                        "/api/auth/signup/resend", "/api/auth/signup/verify", "/api/auth/signup/complete",
+                        "/api/auth/password-reset/start", "/api/auth/password-reset/resend",
+                        "/api/auth/password-reset/verify", "/api/auth/password-reset/complete").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/config").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/events", "/api/events/*/publish").hasRole(AuthUser.ROLE_ORGANISER)

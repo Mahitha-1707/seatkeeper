@@ -33,8 +33,8 @@ import com.seatkeeper.support.IntegrationTestBase;
 @TestPropertySource(properties = {
         "app.otp.enabled=true",
         "app.otp.hmac-key=test-only-hmac-key-0123456789abcdef0123456789",
-        "app.otp.code-ttl-seconds=6",
-        "app.otp.resend-cooldown-seconds=2",
+        "app.otp.code-ttl-seconds=60",
+        "app.otp.resend-cooldown-seconds=30",
         "app.otp.max-attempts=5",
         "app.otp.max-sends-per-email-per-hour=3",
         "app.otp.max-sends-per-ip-per-hour=4",
@@ -76,6 +76,35 @@ class OtpSignupIT extends IntegrationTestBase {
     @BeforeEach
     void freshClient() {
         ip = "10." + (int) (Math.random() * 250) + "." + (int) (Math.random() * 250) + "." + (int) (Math.random() * 250 + 1);
+        // Earlier tests leave undelivered emails; deliver them now so a simulated outage hits only this test's email.
+        FAIL_NEXT.set(0);
+        drain();
+    }
+
+    /**
+     * Delivers every due email. Tests move time with SQL instead of sleeping, so a slow machine
+     * cannot turn "too soon" into "allowed" or let a code expire mid-test.
+     */
+    private void drain() {
+        for (int i = 0; i < 20; i++) {
+            outbox.deliverDue();
+            Long due = jdbc.queryForObject("SELECT COUNT(*) FROM email_outbox WHERE status = 'PENDING'"
+                    + " AND next_attempt_at <= UTC_TIMESTAMP(6) AND (locked_until IS NULL OR locked_until < UTC_TIMESTAMP(6))",
+                    Long.class);
+            if (due == null || due == 0) {
+                return;
+            }
+        }
+    }
+
+    /** As if the codes for this email had been sent this many seconds earlier (cooldown checks). */
+    private void age(String email, int seconds) {
+        jdbc.update("UPDATE email_challenges SET created_at = created_at - INTERVAL ? SECOND WHERE email = ?", seconds, email);
+    }
+
+    /** As if this code's lifetime had run out. */
+    private void expire(long challengeId) {
+        jdbc.update("UPDATE email_challenges SET expires_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE id = ?", challengeId);
     }
 
     private Map<String, String> from() {
@@ -96,7 +125,7 @@ class OtpSignupIT extends IntegrationTestBase {
 
     /** Delivers the outbox and returns the latest code sent to this address. */
     private String latestCode(String email) {
-        outbox.deliverDue();
+        drain();
         String code = null;
         for (EmailSender.Message m : SENT) {
             Matcher matcher = CODE.matcher(m.text());
@@ -166,14 +195,14 @@ class OtpSignupIT extends IntegrationTestBase {
         assertThat(tooSoon.status()).isEqualTo(429);
         assertThat(tooSoon.json().get("error").asText()).isEqualTo("RESEND_COOLDOWN");
 
-        Thread.sleep(2200);
+        age(email, 31);
         long second = api.post("/api/auth/signup/resend", null, Map.of("challengeId", first), from()).json().get("challengeId").asLong();
         String secondCode = latestCode(email);
         assertThat(verify(first, firstCode).json().get("error").asText()).isEqualTo("CODE_REPLACED");
 
-        Thread.sleep(2200);
+        age(email, 31);
         assertThat(api.post("/api/auth/signup/resend", null, Map.of("challengeId", second), from()).status()).isEqualTo(202);
-        Thread.sleep(2200);
+        age(email, 31);
         Api.Resp fourth = api.post("/api/auth/signup/resend", null, Map.of("challengeId", second), from());
         assertThat(fourth.status()).isEqualTo(429);
         assertThat(fourth.json().get("error").asText()).isEqualTo("RATE_LIMITED");
@@ -197,7 +226,7 @@ class OtpSignupIT extends IntegrationTestBase {
         String email = uniqueEmail("expire");
         long id = start(email).json().get("challengeId").asLong();
         String code = latestCode(email);
-        Thread.sleep(6500);
+        expire(id);
         Api.Resp r = verify(id, code);
         assertThat(r.status()).isEqualTo(410);
         assertThat(r.json().get("error").asText()).isEqualTo("CODE_EXPIRED");
@@ -234,7 +263,7 @@ class OtpSignupIT extends IntegrationTestBase {
     void outboxSkipsReplacedCodesAndRetriesTransientFailures() throws Exception {
         String email = uniqueEmail("outbox");
         long first = start(email).json().get("challengeId").asLong();
-        Thread.sleep(2200);
+        age(email, 31);
         api.post("/api/auth/signup/resend", null, Map.of("challengeId", first), from());
         FAIL_NEXT.set(1);
         outbox.deliverDue();  // first email: replaced, so SKIPPED; second: simulated outage, stays PENDING

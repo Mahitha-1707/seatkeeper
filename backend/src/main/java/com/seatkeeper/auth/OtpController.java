@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.servlet.http.HttpServletRequest;
 
-/** Verified signup endpoints. All return 404 while app.otp.enabled is false. */
+/** Verified signup and password reset endpoints. All return 404 while app.otp.enabled is false. */
 @RestController
 public class OtpController {
 
@@ -33,10 +33,16 @@ public class OtpController {
     public record CompleteRequest(String enrollmentToken, String password) {
     }
 
+    public record ResetStartRequest(String email) {
+    }
+
+    public record ResetCompleteRequest(String resetToken, String password) {
+    }
+
     /** Public, so the UI can show the right signup form. */
     @GetMapping("/api/auth/config")
     public Map<String, Object> config() {
-        return Map.of("emailVerification", otp.enabled());
+        return Map.of("emailVerification", otp.enabled(), "passwordReset", otp.enabled());
     }
 
     @PostMapping("/api/auth/signup/start")
@@ -58,6 +64,27 @@ public class OtpController {
     public ResponseEntity<Map<String, Object>> complete(@RequestBody CompleteRequest req) {
         AuthService.Session s = otp.complete(req.enrollmentToken(), req.password());
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("token", s.token(), "user", s.user()));
+    }
+
+    @PostMapping("/api/auth/password-reset/start")
+    public ResponseEntity<OtpService.StartResult> resetStart(@RequestBody ResetStartRequest req, HttpServletRequest http) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(otp.startReset(req.email(), http.getRemoteAddr()));
+    }
+
+    @PostMapping("/api/auth/password-reset/resend")
+    public ResponseEntity<OtpService.StartResult> resetResend(@RequestBody ResendRequest req, HttpServletRequest http) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(otp.resendReset(id(req.challengeId()), http.getRemoteAddr()));
+    }
+
+    @PostMapping("/api/auth/password-reset/verify")
+    public OtpService.ResetVerifyResult resetVerify(@RequestBody VerifyRequest req) {
+        return otp.verifyReset(id(req.challengeId()), req.code());
+    }
+
+    @PostMapping("/api/auth/password-reset/complete")
+    public Map<String, Object> resetComplete(@RequestBody ResetCompleteRequest req) {
+        AuthService.Session s = otp.completeReset(req.resetToken(), req.password());
+        return Map.of("token", s.token(), "user", s.user());
     }
 
     private static long id(Long value) {
