@@ -35,9 +35,16 @@ class SecurityIT extends IntegrationTestBase {
     }
 
     @Test
-    void signupCannotGrantOrganiserAndUsersCannotCreateEvents() {
+    void signupCannotInventARoleAndAttendeesCannotCreateEvents() {
+        // Only the two public roles exist; anything else is refused rather than silently mapped.
+        for (String role : new String[]{"ADMIN", "ROLE_ORGANISER", "organiser-plus"}) {
+            Api.Resp bad = api.post("/api/auth/signup", null, Map.of(
+                    "email", uniqueEmail("sneaky"), "password", "correct-horse-1", "role", role));
+            assertThat(bad.status()).as(role).isEqualTo(400);
+            assertThat(bad.json().get("error").asText()).isEqualTo("INVALID_ROLE");
+        }
         Api.Resp r = api.post("/api/auth/signup", null, Map.of(
-                "email", uniqueEmail("sneaky"), "password", "correct-horse-1", "role", "ORGANISER"));
+                "email", uniqueEmail("attendee"), "password", "correct-horse-1", "role", "ATTENDEE"));
         assertThat(r.status()).isEqualTo(201);
         assertThat(r.json().get("user").get("role").asText()).isEqualTo("USER");
         String token = r.json().get("token").asText();

@@ -30,7 +30,7 @@ public class OtpController {
     public record VerifyRequest(Long challengeId, String code) {
     }
 
-    public record CompleteRequest(String enrollmentToken, String password) {
+    public record CompleteRequest(String enrollmentToken, String password, String role) {
     }
 
     public record ResetStartRequest(String email) {
@@ -62,7 +62,7 @@ public class OtpController {
 
     @PostMapping("/api/auth/signup/complete")
     public ResponseEntity<Map<String, Object>> complete(@RequestBody CompleteRequest req) {
-        AuthService.Session s = otp.complete(req.enrollmentToken(), req.password());
+        AuthService.Session s = otp.complete(req.enrollmentToken(), req.password(), req.role());
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("token", s.token(), "user", s.user()));
     }
 

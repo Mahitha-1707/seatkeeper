@@ -23,7 +23,7 @@ public class AuthController {
     }
 
     /** Only these three fields are bound. Any "role" property in the JSON is ignored. */
-    public record SignupRequest(String email, String password, String displayName) {
+    public record SignupRequest(String email, String password, String displayName, String role) {
     }
 
     public record LoginRequest(String email, String password) {
@@ -31,7 +31,7 @@ public class AuthController {
 
     @PostMapping("/signup")
     public ResponseEntity<Map<String, Object>> signup(@RequestBody SignupRequest req) {
-        var session = auth.signup(req.email(), req.password(), req.displayName());
+        var session = auth.signup(req.email(), req.password(), req.displayName(), req.role());
         return ResponseEntity.status(HttpStatus.CREATED).body(body(session));
     }
 

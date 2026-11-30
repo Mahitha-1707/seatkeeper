@@ -296,10 +296,11 @@ public class OtpService {
 
     // ------------------------------------------------------------------ complete
 
-    /** Consumes the grant and creates the account in one transaction; role is always USER. */
+    /** Consumes the grant and creates the account in one transaction, with the role chosen at signup. */
     @Transactional
-    public AuthService.Session complete(String grant, String password) {
+    public AuthService.Session complete(String grant, String password, String requestedRole) {
         requireEnabled();
+        String role = AuthService.signupRole(requestedRole);
         AuthService.validatePassword(password);
         if (grant == null || grant.isBlank() || grant.length() > 200) {
             throw ApiException.badRequest("INVALID_ENROLLMENT", "Verify your email again.");
@@ -327,20 +328,21 @@ public class OtpService {
             jdbc.update(con -> {
                 var ps = con.prepareStatement("""
                         INSERT INTO users (email, display_name, password_hash, role, email_verified_at, created_at)
-                        VALUES (?, ?, ?, 'USER', ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?)
                         """, Statement.RETURN_GENERATED_KEYS);
                 ps.setString(1, g.email());
                 ps.setString(2, g.name());
                 ps.setString(3, encoder.encode(password));
-                ps.setObject(4, now);
+                ps.setString(4, role);
                 ps.setObject(5, now);
+                ps.setObject(6, now);
                 return ps;
             }, keys);
             userId = keys.getKey().longValue();
         } catch (DuplicateKeyException e) {
             throw ApiException.conflict("EMAIL_TAKEN", "An account with this email already exists. Log in instead.");
         }
-        AuthUser user = new AuthUser(userId, g.email(), g.name(), AuthUser.ROLE_USER);
+        AuthUser user = new AuthUser(userId, g.email(), g.name(), role);
         return new AuthService.Session(auth.issueToken(userId), user);
     }
 

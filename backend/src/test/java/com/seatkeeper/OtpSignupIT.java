@@ -171,6 +171,21 @@ class OtpSignupIT extends IntegrationTestBase {
     }
 
     @Test
+    void verifiedSignupUsesTheRoleChosenAtTheLastStep() {
+        String email = uniqueEmail("otp-org");
+        long id = start(email).json().get("challengeId").asLong();
+        String grant = verify(id, latestCode(email)).json().get("enrollmentToken").asText();
+        Api.Resp bad = api.post("/api/auth/signup/complete", null,
+                Map.of("enrollmentToken", grant, "password", "a long passphrase that is fine", "role", "ADMIN"), from());
+        assertThat(bad.json().get("error").asText()).isEqualTo("INVALID_ROLE");
+        // A refused role does not use up the grant.
+        Api.Resp ok = api.post("/api/auth/signup/complete", null,
+                Map.of("enrollmentToken", grant, "password", "a long passphrase that is fine", "role", "ORGANISER"), from());
+        assertThat(ok.status()).as(ok.raw()).isEqualTo(201);
+        assertThat(ok.json().get("user").get("role").asText()).isEqualTo("ORGANISER");
+    }
+
+    @Test
     void wrongCodesAreCountedAndLockTheChallenge() {
         String email = uniqueEmail("guess");
         long id = start(email).json().get("challengeId").asLong();

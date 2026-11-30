@@ -41,6 +41,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/events", "/api/events/*/publish").hasRole(AuthUser.ROLE_ORGANISER)
                 .requestMatchers("/api/organiser/**").hasRole(AuthUser.ROLE_ORGANISER)
+                // Booking is for attendee accounts only; organisers manage events and can browse them.
+                .requestMatchers(HttpMethod.POST, "/api/events/*/holds", "/api/holds/*/confirm", "/api/holds/*/cancel",
+                        "/api/bookings/*/cancel").hasRole(AuthUser.ROLE_USER)
+                .requestMatchers(HttpMethod.GET, "/api/me/bookings").hasRole(AuthUser.ROLE_USER)
                 .requestMatchers("/api/**").authenticated()
                 // Static frontend files and SPA routes.
                 .anyRequest().permitAll())
@@ -48,7 +52,7 @@ public class SecurityConfig {
                 .authenticationEntryPoint((req, res, ex) -> writeJson(res, HttpStatus.UNAUTHORIZED,
                         "UNAUTHENTICATED", "Please log in."))
                 .accessDeniedHandler((req, res, ex) -> writeJson(res, HttpStatus.FORBIDDEN,
-                        "FORBIDDEN", "Your account is not allowed to do this.")))
+                        "FORBIDDEN", "Your account type cannot do this. Organisers manage events; attendees book seats.")))
             .headers(h -> h
                 .contentSecurityPolicy(csp -> csp.policyDirectives(
                         "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "

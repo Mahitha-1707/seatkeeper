@@ -41,13 +41,29 @@ public class AuthService {
     public record Session(String token, AuthUser user) {
     }
 
-    /** Every new account gets role USER. The request has no role field and none is read. */
+    /**
+     * Maps the role chosen at signup to the stored role. Only the two public roles exist:
+     * "ATTENDEE" (stored as USER, also the default when no role is sent) and "ORGANISER".
+     * Anything else is refused, so a request cannot invent a role.
+     */
+    static String signupRole(String requested) {
+        if (requested == null || requested.isBlank() || "ATTENDEE".equalsIgnoreCase(requested.trim())) {
+            return AuthUser.ROLE_USER;
+        }
+        if (AuthUser.ROLE_ORGANISER.equalsIgnoreCase(requested.trim())) {
+            return AuthUser.ROLE_ORGANISER;
+        }
+        throw ApiException.badRequest("INVALID_ROLE", "Choose attendee or organiser.");
+    }
+
+    /** The account's role is chosen at signup (attendee or organiser) and cannot be changed later. */
     @Transactional
-    public Session signup(String rawEmail, String password, String rawDisplayName) {
+    public Session signup(String rawEmail, String password, String rawDisplayName, String requestedRole) {
         if (emailVerificationRequired) {
             throw new ApiException(HttpStatus.FORBIDDEN, "VERIFICATION_REQUIRED",
                     "Sign up with a verification code: POST /api/auth/signup/start.");
         }
+        String role = signupRole(requestedRole);
         String email = normaliseEmail(rawEmail);
         validatePassword(password);
         String displayName = rawDisplayName == null || rawDisplayName.isBlank()
@@ -59,8 +75,8 @@ public class AuthService {
         try {
             jdbc.update("""
                     INSERT INTO users (email, display_name, password_hash, role, created_at)
-                    VALUES (?, ?, ?, 'USER', UTC_TIMESTAMP(6))
-                    """, email, displayName, encoder.encode(password));
+                    VALUES (?, ?, ?, ?, UTC_TIMESTAMP(6))
+                    """, email, displayName, encoder.encode(password), role);
         } catch (DuplicateKeyException e) {
             throw ApiException.conflict("EMAIL_TAKEN", "An account with this email already exists. Log in instead.");
         }
