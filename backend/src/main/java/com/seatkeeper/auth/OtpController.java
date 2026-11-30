@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.servlet.http.HttpServletRequest;
 
-/** Verified signup and password reset endpoints. All return 404 while app.otp.enabled is false. */
+/** Verified signup and password reset endpoints. Each flow returns 404 while its switch is off. */
 @RestController
 public class OtpController {
 
@@ -42,7 +42,7 @@ public class OtpController {
     /** Public, so the UI can show the right signup form. */
     @GetMapping("/api/auth/config")
     public Map<String, Object> config() {
-        return Map.of("emailVerification", otp.enabled(), "passwordReset", otp.enabled());
+        return Map.of("emailVerification", otp.enabled(), "passwordReset", otp.resetEnabled());
     }
 
     @PostMapping("/api/auth/signup/start")

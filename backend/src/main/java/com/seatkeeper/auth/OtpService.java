@@ -58,6 +58,7 @@ public class OtpService {
     private final AuthService auth;
     private final EmailOutbox outbox;
     private final boolean enabled;
+    private final boolean resetEnabled;
     private final byte[] hmacKey;
     private final int codeTtlSeconds;
     private final int resendCooldownSeconds;
@@ -68,6 +69,7 @@ public class OtpService {
 
     public OtpService(JdbcTemplate jdbc, PasswordEncoder encoder, AuthService auth, EmailOutbox outbox,
                       @Value("${app.otp.enabled:false}") boolean enabled,
+                      @Value("${app.otp.reset-enabled:false}") boolean resetEnabled,
                       @Value("${app.otp.hmac-key:}") String hmacKey,
                       @Value("${app.otp.code-ttl-seconds:600}") int codeTtlSeconds,
                       @Value("${app.otp.resend-cooldown-seconds:60}") int resendCooldownSeconds,
@@ -75,14 +77,15 @@ public class OtpService {
                       @Value("${app.otp.max-sends-per-email-per-hour:5}") int maxSendsPerEmail,
                       @Value("${app.otp.max-sends-per-ip-per-hour:20}") int maxSendsPerIp,
                       @Value("${app.otp.grant-ttl-seconds:900}") int grantTtlSeconds) {
-        if (enabled && (hmacKey == null || hmacKey.length() < 32)) {
-            throw new IllegalStateException("app.otp.enabled=true requires OTP_HMAC_KEY of at least 32 characters");
+        if ((enabled || resetEnabled) && (hmacKey == null || hmacKey.length() < 32)) {
+            throw new IllegalStateException("Email codes (signup or password reset) require OTP_HMAC_KEY of at least 32 characters");
         }
         this.jdbc = jdbc;
         this.encoder = encoder;
         this.auth = auth;
         this.outbox = outbox;
         this.enabled = enabled;
+        this.resetEnabled = resetEnabled;
         this.hmacKey = hmacKey == null ? new byte[0] : hmacKey.getBytes(StandardCharsets.UTF_8);
         this.codeTtlSeconds = codeTtlSeconds;
         this.resendCooldownSeconds = resendCooldownSeconds;
@@ -92,8 +95,14 @@ public class OtpService {
         this.grantTtlSeconds = grantTtlSeconds;
     }
 
+    /** Signup needs an emailed code (EMAIL_VERIFICATION_ENABLED). */
     public boolean enabled() {
         return enabled;
+    }
+
+    /** Password reset by emailed code is offered (PASSWORD_RESET_ENABLED; follows signup codes by default). */
+    public boolean resetEnabled() {
+        return resetEnabled;
     }
 
     public record StartResult(long challengeId, String maskedEmail, Instant expiresAt, Instant resendAvailableAt,
@@ -114,7 +123,7 @@ public class OtpService {
 
     @Transactional
     public StartResult start(String rawName, String rawEmail, String ip) {
-        requireEnabled();
+        require(PURPOSE_SIGNUP);
         String email = AuthService.normaliseEmail(rawEmail);
         String name = rawName == null ? "" : rawName.trim();
         if (name.isEmpty() || name.length() > 100) {
@@ -131,7 +140,7 @@ public class OtpService {
     /** Same response whether or not the email has an account; a code is only sent when it does. */
     @Transactional
     public StartResult startReset(String rawEmail, String ip) {
-        requireEnabled();
+        require(PURPOSE_RESET);
         return issue(AuthService.normaliseEmail(rawEmail), "", ip, PURPOSE_RESET);
     }
 
@@ -141,7 +150,7 @@ public class OtpService {
     }
 
     private StartResult resend(long challengeId, String ip, String purpose) {
-        requireEnabled();
+        require(purpose);
         Challenge c = find(challengeId, false, purpose)
                 .orElseThrow(() -> ApiException.notFound("CHALLENGE_NOT_FOUND", "Start again: enter your email."));
         return issue(c.email(), c.displayName(), ip, purpose);
@@ -256,7 +265,7 @@ public class OtpService {
 
     /** Checks and consumes a code; a wrong guess is counted against the challenge. */
     private Challenge checkCode(long challengeId, String code, String purpose) {
-        requireEnabled();
+        require(purpose);
         Challenge c = find(challengeId, true, purpose)
                 .orElseThrow(() -> ApiException.notFound("CHALLENGE_NOT_FOUND", "Start again: enter your email."));
         LocalDateTime now = dbNow();
@@ -299,7 +308,7 @@ public class OtpService {
     /** Consumes the grant and creates the account in one transaction, with the role chosen at signup. */
     @Transactional
     public AuthService.Session complete(String grant, String password, String requestedRole) {
-        requireEnabled();
+        require(PURPOSE_SIGNUP);
         String role = AuthService.signupRole(requestedRole);
         AuthService.validatePassword(password);
         if (grant == null || grant.isBlank() || grant.length() > 200) {
@@ -352,7 +361,7 @@ public class OtpService {
      */
     @Transactional
     public AuthService.Session completeReset(String grant, String password) {
-        requireEnabled();
+        require(PURPOSE_RESET);
         AuthService.validatePassword(password);
         if (grant == null || grant.isBlank() || grant.length() > 200) {
             throw ApiException.badRequest("INVALID_RESET", "Request a new reset code.");
@@ -384,8 +393,9 @@ public class OtpService {
 
     // ------------------------------------------------------------------ helpers
 
-    private void requireEnabled() {
-        if (!enabled) {
+    /** Each flow has its own switch; a switched-off flow answers 404, as if it did not exist. */
+    private void require(String purpose) {
+        if (PURPOSE_RESET.equals(purpose) ? !resetEnabled : !enabled) {
             throw ApiException.notFound("NOT_FOUND", "Not found.");
         }
     }
