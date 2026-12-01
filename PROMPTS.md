@@ -233,6 +233,24 @@ I approved the deploy. `main` fast-forwarded from `927085f` to `5248830`; Render
 - C: `eade1b7` adds a Quick start that needs only JDK 21, Node 22 and MySQL 8. I followed it word for word from a fresh clone of the repository: `./mvnw spring-boot:run` started (schema up to date), a fresh `npm ci` and `npm run dev` served the app on 5173 with `/api` forwarded, and an organiser signup, create and publish, attendee signup, hold of 2, confirm and an organiser hold refused (403) all worked through that address. Not verified on this machine: the admin step that creates a brand-new database (no MySQL admin login here; a fresh database with every migration is what CI builds on each run) and the Docker commands (Docker is not installed; the same Dockerfile is what Render builds for staging).
 - Correction to the earlier note on the second smoke blip after `5033362`: Render did not redeploy production for that commit at all, because the production service only builds when files under `backend/` change. So the failure was not a server switch-over; the same minute this machine could not resolve github.com, so a local network problem is the likely cause. Lesson: check Render's event list before assuming a deploy happened.
 
+## Load test, database region and connection pool (30 Nov to 1 Dec 2026)
+
+I asked for a load test before deciding where to host. Staging only, from this machine, with 50 test attendees inserted directly into the staging database: (A) 50 attendees race for 10 seats at the same instant; (B) 50 attendees each hold 2 seats and confirm on a 100-seat event; (C) 100 simultaneous event-list reads.
+
+| | First run | After the fix |
+| --- | --- | --- |
+| A: holds granted / errors | 10 / 3 server errors | 10 / 0 (40 sold out) |
+| B: bookings / errors | 40 / 10 server errors | 50 / 0, event exactly full |
+| Hold, median / worst | 26 s / 49 s | 11 s / 23 s |
+| Confirm, median / worst | 54 s / 60 s | 22 s / 34 s |
+| 100 reads, median / worst | 12 s / 123 s | 4 s / 7 s |
+
+- Correctness held in both runs: no oversell, and after the first run the database showed 40 bookings from 40 distinct holds (80 seats) plus 9 expired holds (18 seats) on the 100-seat event.
+- Cause of the errors: the connection pool was 5 (`HikariPool-1 - Connection is not available, request timed out after 30000ms (total=5, active=5)`), so requests waiting more than 30 s failed with 500. Cause of the slowness: Render runs in Oregon and the database was in Singapore, so every query crossed the Pacific while the event lock was held.
+- Fix, no cost: in the Aiven console the database moved from Singapore to North America (DigitalOcean New York; on the Developer tier you choose the area, Aiven chooses the city), same plan and price from trial credits; production health answered on every check during the move, and the data came across intact. Then `DB_POOL_SIZE` went from 5 to 15 on staging and production (the server allows 46 connections in total). Production smoke after both: 24/24.
+- Still slow under a burst on one event: requests for the same event take turns on the event lock by design, and the free instance has very little CPU (one login alone takes about 3 s). Nothing fails any more.
+- This also corrected an earlier statement of mine: I had said a home PC would probably not beat Render, but with the database in Singapore a server in India would have been closer to it than Oregon was.
+
 ## Launch status
 
 Live at https://seatkeeper.orbitqo.in with the hard-gate release and the redesigned UI. Verified email signup is live in production (Resend, `otp-notify.orbitqo.in`). Password reset by email, the owner details, the least-privilege production database users and the admin password rotation are done. Still pending, both for the owner: making the repository public at the deadline, and the submission form (due by the end of Friday 4 December 2026).

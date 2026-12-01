@@ -317,11 +317,13 @@ Production build: `npm run build` writes `frontend/dist/`. The Dockerfile copies
 - Tokens: 256-bit random, only the SHA-256 hash stored, 12-hour expiry, revoked on logout. No cookies, so no CSRF exposure.
 - Responses carry a strict Content-Security-Policy, `frame-ancestors 'none'` and `Referrer-Policy: same-origin`.
 - Secrets come only from environment variables. `.env` files are git-ignored; `.env.example` lists the names.
-- Not yet implemented: login rate limiting and email verification.
+- Not yet implemented: login rate limiting. (Email codes for signup and password reset are implemented; see Email verification.)
 
 ## Deployment
 
 Live: **https://seatkeeper.orbitqo.in** (custom domain, HTTPS; `https://seatkeeper-nine.vercel.app` also works)
+
+Where it runs: the React app on Vercel; the API on Render's free tier in Oregon (US West), kept awake by the `Keep production awake` workflow; MySQL 8.4 on Aiven's Developer plan in North America (New York), moved there from Singapore on 1 December 2026 to sit near the API (see PROMPTS.md for the load test behind that).
 
 Staging: **https://seatkeeper-staging.onrender.com** (Render free web service built from the repo-root `Dockerfile` on branch `gates/hardening`, UI and API on one origin, database `seatkeeper_staging` in the same Aiven MySQL service with its own users). Releases are verified on staging before `main` is updated.
 
@@ -331,7 +333,7 @@ Staging: **https://seatkeeper-staging.onrender.com** (Render free web service bu
 | Backend | Render web service (Docker, free plan), root directory `backend` | `backend/Dockerfile`; health check `/api/health` |
 | Database | Aiven for MySQL (free plan) | Flyway applies migrations on backend startup |
 
-Backend environment variables on Render: `DB_URL` (`jdbc:mysql://<host>:<port>/defaultdb?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`), `DB_USERNAME`/`DB_PASSWORD` (runtime user `sk_prod_app`: SELECT, INSERT, UPDATE, DELETE on `defaultdb` only), `FLYWAY_DB_USERNAME`/`FLYWAY_DB_PASSWORD` (migration user `sk_prod_migrator`: adds CREATE, DROP, REFERENCES, INDEX, ALTER), `DB_POOL_SIZE=5`, the email settings (`EMAIL_VERIFICATION_ENABLED`, `OTP_HMAC_KEY`, `MAIL_MODE`, `MAIL_FROM`, `SMTP_*`), `ORGANISER_EMAIL`, `ORGANISER_PASSWORD`, `JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k`.
+Backend environment variables on Render: `DB_URL` (`jdbc:mysql://<host>:<port>/defaultdb?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`), `DB_USERNAME`/`DB_PASSWORD` (runtime user `sk_prod_app`: SELECT, INSERT, UPDATE, DELETE on `defaultdb` only), `FLYWAY_DB_USERNAME`/`FLYWAY_DB_PASSWORD` (migration user `sk_prod_migrator`: adds CREATE, DROP, REFERENCES, INDEX, ALTER), `DB_POOL_SIZE=15` (the Aiven server allows 46 connections in total, shared with staging), the email settings (`EMAIL_VERIFICATION_ENABLED`, `OTP_HMAC_KEY`, `MAIL_MODE`, `MAIL_FROM`, `SMTP_*`), `ORGANISER_EMAIL`, `ORGANISER_PASSWORD`, `JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k`.
 
 To deploy your own copy: create the MySQL database, create the Render service from `backend/` with those variables, then point `destination` in `frontend/vercel.json` at your Render URL and import `frontend/` into Vercel. The free Render plan sleeps after about 15 idle minutes; a 10-minute uptime ping on `/api/health` keeps it awake.
 
