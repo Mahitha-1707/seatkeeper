@@ -268,6 +268,21 @@ I pasted a full redesign brief with two reference images (midnight navy shell, p
 - `main` fast-forwarded from `c51778b` to `0574074`. Production serves the same bundle as staging, My bookings returns the new `events` map (so V9 ran through the migrator user), the sign-in page shows the new design with no console errors, and the production smoke test passed 24/24.
 - Not checked on production: an organiser creating a categorised event (the production smoke uses no organiser account) and the signed-in pages in a browser. Existing production events have no category, so they show the abstract prints.
 
+## Downloadable tickets (3 Dec 2026)
+
+I asked for a "Download ticket" option: a printable PDF per booking with the event, attendee, ticket ID, date, start and end time, venue, ticket type, number of tickets, booking date, payment status and a QR code or entry code, built from stored data, downloadable only by the booking's owner, with a success message and clear errors.
+
+Decisions where the data did not exist, taken instead of printing made-up values:
+- End time: events had none, so V10 adds an optional `events.ends_at`, set on Create event (after the start, and only with a start). Tickets without one say "end time not announced".
+- Ticket type and payment: SeatKeeper has one admission type and no payments, so tickets say "General admission" and "No payment required".
+- Entry code: V10 adds `bookings.ticket_code`, a random 12-character code (no 0/O or 1/I) written on the first download, so confirmation and its idempotency are untouched. The QR encodes `SEATKEEPER:<ref>:<code>`. `GET /api/organiser/tickets/{code}` lets the event's organiser check a code at the door and see whether the booking is still confirmed; there is no organiser screen for it yet.
+
+How it works: `GET /api/bookings/{id}/ticket?tz=` (attendees, own confirmed bookings only) draws a one-page A4 PDF on the server with PDFBox 3.0.8 and a vector QR from ZXing 3.5.4; times use the browser's time zone. Another user's booking is 404, an organiser 403, signed out 401, a cancelled booking 409 `BOOKING_CANCELLED`. The built-in PDF fonts cover Western European text only; other characters print as "?" rather than failing. The button sits on upcoming bookings in My bookings and on the confirmed panel of the event page.
+
+Checks: backend 72/72, including `TicketDownloadIT` (reads the details back out of the PDF and decodes the QR from a rendered page); lint and build. Locally: booked 2 seats, downloaded, checked the rendered ticket, saw the success message, and saw the cancelled-booking error after cancelling behind the page; end-time validation at phone width. While testing, a long run of "x" in one of my test event names matched another test's search; the test was changed and the 4 leftover rows in the local test database renamed. CI #94 passed. Staging: smoke 29/29; ticket content correct in IST; other attendee 404, organiser 403, signed out 401; organiser code check (typed in lower case without dashes) showed CONFIRMED, then CANCELLED after a cancel, when the download returned 409; the button in a browser gave "Ticket SK-000123 downloaded as SeatKeeper-ticket-SK-000123.pdf".
+
+Production: I approved promotion; `main` fast-forwarded from `aa950e5` to `01864d1`. The new backend was live after about 100 seconds (V10 ran), the site serves the same bundle as staging, smoke 24/24, and a booking on TechFest 2026 downloaded a correct ticket (other attendee 404, 409 after cancelling; seats back to 186). Not checked on production: the button in a browser and the organiser code check. Not checked anywhere: scanning the QR with a phone camera.
+
 ## Launch status
 
 Live at https://seatkeeper.orbitqo.in with the hard-gate release and the redesigned UI. Verified email signup is live in production (Resend, `otp-notify.orbitqo.in`). Password reset by email, the owner details, the least-privilege production database users and the admin password rotation are done. Still pending, both for the owner: making the repository public at the deadline, and the submission form (due by the end of Friday 4 December 2026).
