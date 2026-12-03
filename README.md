@@ -13,7 +13,7 @@ snovasys/
 ├── README.md, PROMPTS.md, Dockerfile, .env.example
 ├── database/   01_create_database_and_user.sql, 02_verify.sql, 03_make_organiser.sql
 ├── backend/    Spring Boot API: pom.xml, mvnw; src/main/java/com/seatkeeper/{auth,booking,email,common}
-│               Flyway migrations V1 to V8 in src/main/resources/db/migration; integration tests in src/test
+│               Flyway migrations V1 to V9 in src/main/resources/db/migration; integration tests in src/test
 └── frontend/   React app: src/{pages,components}, styles.css
 ```
 
@@ -352,6 +352,7 @@ Flyway runs on every backend start. On the first start against an empty database
 | V6 | `request_hash` nullable so the previous release can still confirm | yes (tested in `RollbackCompatibilityIT`) |
 | V7 | `users.email_verified_at`, `email_challenges`, `enrollment_grants`, `email_outbox` | yes, additive; the previous release ignores the new tables |
 | V8 | `PASSWORD_RESET` challenge purpose, `password_reset_grants` | yes; the previous release never writes reset rows |
+| V9 | optional `events.category` (WORKSHOP, CODING, CONCERT, TALK, FILM or NULL); it only picks the poster artwork | yes; nullable, the previous release ignores it |
 
 Confirm what ran, in MySQL Workbench or any client:
 ```sql

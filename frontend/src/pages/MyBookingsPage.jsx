@@ -6,53 +6,28 @@ import { messageFor } from '../errors.js';
 import { bookingRef, formatDateTime, formatEventDate, seats } from '../format.js';
 import { usePageTitle, usePolling } from '../hooks.js';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
-import HoldPanel from '../components/HoldPanel.jsx';
 import Notice from '../components/Notice.jsx';
+import Poster from '../components/Poster.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
+import { BookedTicket, HoldTicket } from '../components/Ticket.jsx';
 
 function isUpcoming(booking) {
   if (booking.status !== 'CONFIRMED') return false;
   return !booking.startsAt || Date.parse(booking.startsAt) >= serverNow();
 }
 
-function BookingsTable({ rows, caption, onCancel }) {
+/** Quiet history row: small poster, event, what happened, when. Status is always written out. */
+function HistoryRow({ event, title, status, detail, quantity }) {
   return (
-    <div className="table-wrap">
-      <table className="table table-stack">
-        <caption className="visually-hidden">{caption}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Reference</th>
-            <th scope="col">Event</th>
-            <th scope="col">Date</th>
-            <th scope="col" className="num">Seats</th>
-            <th scope="col">Status</th>
-            {onCancel && <th scope="col"><span className="visually-hidden">Actions</span></th>}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((b) => (
-            <tr key={b.id}>
-              <td data-label="Reference"><span className="ref">{bookingRef(b.id)}</span></td>
-              <td data-label="Event"><Link to={`/events/${b.eventId}`}>{b.eventName}</Link></td>
-              <td data-label="Date">{formatEventDate(b.startsAt)}</td>
-              <td data-label="Seats" className="num">{b.quantity}</td>
-              <td data-label="Status">
-                <StatusBadge status={b.status} />
-                {b.cancelledAt && <span className="muted small"> {formatDateTime(b.cancelledAt)}</span>}
-              </td>
-              {onCancel && (
-                <td data-label="Actions">
-                  <button type="button" className="btn btn-secondary btn-small" onClick={() => onCancel(b)}>
-                    Cancel booking<span className="visually-hidden"> {bookingRef(b.id)}</span>
-                  </button>
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <li className="history-row">
+      <div className="history-thumb"><Poster event={event} /></div>
+      <div className="history-main">
+        <Link to={`/events/${event.id}`} className="history-title">{title}</Link>
+        <span className="muted small">{detail}</span>
+      </div>
+      <span className="history-qty">{seats(quantity)}</span>
+      <StatusBadge status={status} />
+    </li>
   );
 }
 
@@ -63,6 +38,7 @@ export default function MyBookingsPage() {
   const [notice, setNotice] = useState(null);
   const [toCancel, setToCancel] = useState(null);
   const [cancelling, setCancelling] = useState(false);
+  const [justBooked, setJustBooked] = useState(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -82,6 +58,12 @@ export default function MyBookingsPage() {
     refresh();
   }, [refresh]);
 
+  const onConfirmed = useCallback((booking) => {
+    setJustBooked(booking.bookingId);
+    setNotice({ kind: 'success', text: `Booking confirmed: ${seats(booking.quantity)} for ${booking.eventName}. Reference ${bookingRef(booking.bookingId)}.` });
+    refresh();
+  }, [refresh]);
+
   const confirmCancel = async () => {
     setCancelling(true);
     try {
@@ -89,17 +71,23 @@ export default function MyBookingsPage() {
       setNotice({
         kind: 'info',
         text: result.seatsReleased > 0
-          ? `Booking ${bookingRef(toCancel.id)} cancelled. ${seats(result.seatsReleased)} released.`
+          ? `Booking ${bookingRef(toCancel.id)} for ${toCancel.eventName} cancelled. ${seats(result.seatsReleased)} went back on sale.`
           : `Booking ${bookingRef(toCancel.id)} was already cancelled.`,
       });
+      setToCancel(null);
     } catch (err) {
-      setNotice({ kind: 'error', text: messageFor(err) });
+      // Keep the dialog's context out of the way but say exactly which booking failed.
+      setNotice({ kind: 'error', text: `Could not cancel ${bookingRef(toCancel.id)} for ${toCancel.eventName}. ${messageFor(err)}` });
+      setToCancel(null);
     } finally {
       setCancelling(false);
-      setToCancel(null);
       refresh();
     }
   };
+
+  // Display details (poster, date, place) for each event; older API versions send none.
+  const details = data?.events || {};
+  const eventFor = (row) => ({ id: row.eventId, name: row.eventName, startsAt: row.startsAt, ...details[String(row.eventId)] });
 
   const active = data ? data.holds.filter((h) => h.status === 'HELD') : [];
   const upcoming = data ? data.bookings.filter(isUpcoming) : [];
@@ -109,12 +97,12 @@ export default function MyBookingsPage() {
 
   return (
     <section aria-labelledby="mine-title">
-      <div className="page-head">
+      <header className="page-head">
         <div>
-          <h1 id="mine-title">My bookings</h1>
-          <p className="muted">Only you can see your holds and bookings.</p>
+          <h1 id="mine-title" className="display">My bookings</h1>
+          <p className="muted">Your holds and bookings. Only you can see them.</p>
         </div>
-      </div>
+      </header>
 
       {notice && (
         <Notice kind={notice.kind} onDismiss={() => setNotice(null)}
@@ -127,13 +115,17 @@ export default function MyBookingsPage() {
           Could not load your bookings. {loadError}
         </Notice>
       )}
-      {!data && !loadError && <div aria-busy="true" aria-label="Loading bookings" className="stack"><div className="skeleton" /><div className="skeleton" /></div>}
+      {!data && !loadError && (
+        <div aria-busy="true" aria-label="Loading bookings" className="ticket-grid">
+          <div className="skeleton skeleton-ticket" /><div className="skeleton skeleton-ticket" />
+        </div>
+      )}
 
       {nothing && (
         <div className="empty">
           <h2>No bookings yet</h2>
-          <p className="muted">Holds and bookings you make will appear here.</p>
-          <div className="actions"><Link className="btn btn-primary" to="/events">Browse events</Link></div>
+          <p className="muted">Seats you hold or book will appear here.</p>
+          <div className="actions"><Link className="btn btn-primary" to="/events">Explore events</Link></div>
         </div>
       )}
 
@@ -141,56 +133,49 @@ export default function MyBookingsPage() {
         <>
           {active.length > 0 && (
             <div className="section">
-              <h2>Active holds</h2>
-              <div className="stack">
-                {active.map((hold) => <HoldPanel key={hold.id} hold={hold} onChanged={onChanged} />)}
+              <h2>On hold now</h2>
+              <div className="ticket-grid">
+                {active.map((hold) => (
+                  <HoldTicket key={hold.id} hold={hold} event={eventFor(hold)} compact onChanged={onChanged} onConfirmed={onConfirmed} />
+                ))}
               </div>
             </div>
           )}
 
           <div className="section">
             <h2>Upcoming bookings</h2>
-            {upcoming.length === 0
-              ? <p className="muted">No upcoming bookings.</p>
-              : <BookingsTable rows={upcoming} caption="Upcoming bookings" onCancel={setToCancel} />}
+            {upcoming.length === 0 ? (
+              <p className="muted">No upcoming bookings. <Link to="/events">Explore events</Link></p>
+            ) : (
+              <div className="ticket-grid">
+                {upcoming.map((b) => (
+                  <BookedTicket key={b.id} booking={b} event={eventFor(b)} compact animate={b.id === justBooked}>
+                    <div className="ticket-actions">
+                      <button type="button" className="btn btn-secondary btn-block" onClick={() => setToCancel(b)}>
+                        Cancel booking<span className="visually-hidden"> {bookingRef(b.id)}, {b.eventName}</span>
+                      </button>
+                    </div>
+                  </BookedTicket>
+                ))}
+              </div>
+            )}
           </div>
 
-          {previous.length > 0 && (
+          {(previous.length > 0 || pastHolds.length > 0) && (
             <div className="section">
-              <h2>Previous bookings</h2>
-              <BookingsTable rows={previous} caption="Previous bookings" />
-            </div>
-          )}
-
-          {pastHolds.length > 0 && (
-            <div className="section">
-              <h2>Expired and cancelled holds</h2>
-              <p className="muted small">Holds that were not confirmed. Their seats went back on sale.</p>
-              <div className="table-wrap">
-                <table className="table table-stack">
-                  <caption className="visually-hidden">Expired and cancelled holds</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Hold</th>
-                      <th scope="col">Event</th>
-                      <th scope="col" className="num">Seats</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Held at</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pastHolds.map((h) => (
-                      <tr key={h.id}>
-                        <td data-label="Hold">#{h.id}</td>
-                        <td data-label="Event"><Link to={`/events/${h.eventId}`}>{h.eventName}</Link></td>
-                        <td data-label="Seats" className="num">{h.quantity}</td>
-                        <td data-label="Status"><StatusBadge status={h.status} /></td>
-                        <td data-label="Held at">{formatDateTime(h.createdAt)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <h2>History</h2>
+              <p className="muted small">Past and cancelled bookings, and holds that were not confirmed. Their seats went back on sale.</p>
+              <ul className="history">
+                {previous.map((b) => (
+                  <HistoryRow key={`b${b.id}`} event={eventFor(b)} title={b.eventName} quantity={b.quantity}
+                              status={b.status}
+                              detail={`${bookingRef(b.id)} · ${b.status === 'CANCELLED' && b.cancelledAt ? `cancelled ${formatDateTime(b.cancelledAt)}` : formatEventDate(b.startsAt)}`} />
+                ))}
+                {pastHolds.map((h) => (
+                  <HistoryRow key={`h${h.id}`} event={eventFor(h)} title={h.eventName} quantity={h.quantity}
+                              status={h.status} detail={`Hold made ${formatDateTime(h.createdAt)}`} />
+                ))}
+              </ul>
             </div>
           )}
         </>
@@ -208,8 +193,8 @@ export default function MyBookingsPage() {
       >
         {toCancel && (
           <p>
-            {bookingRef(toCancel.id)}: {seats(toCancel.quantity)} for {toCancel.eventName}. The seats go back on sale and
-            this cannot be undone.
+            {bookingRef(toCancel.id)}: {seats(toCancel.quantity)} for {toCancel.eventName}. The seats go back on sale
+            and this cannot be undone.
           </p>
         )}
       </ConfirmDialog>

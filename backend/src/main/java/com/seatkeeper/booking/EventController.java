@@ -36,6 +36,9 @@ public class EventController {
 
     public static final int MAX_CAPACITY = 100_000;
 
+    /** Optional; it only picks the poster the interface draws. Matches ck_events_category (V9). */
+    public static final List<String> CATEGORIES = List.of("WORKSHOP", "CODING", "CONCERT", "TALK", "FILM");
+
     private static final String HELD = """
             COALESCE((SELECT SUM(h.quantity) FROM holds h
                       WHERE h.event_id = e.id AND h.status = 'HELD' AND h.expires_at > UTC_TIMESTAMP(6)), 0)""";
@@ -48,7 +51,7 @@ public class EventController {
      * row, its availability and server_time share one cutoff. Availability is computed by MySQL (G5).
      */
     private static final String SELECT = "SELECT e.id, e.name, e.capacity, e.status, e.created_by, e.created_at,"
-            + " e.starts_at, e.venue, e.is_online, e.description, "
+            + " e.starts_at, e.venue, e.is_online, e.description, e.category, "
             + HELD + " AS held, " + BOOKED + " AS booked, e.capacity - " + HELD + " - " + BOOKED + " AS available,"
             + " UTC_TIMESTAMP(6) AS server_time FROM events e";
 
@@ -62,14 +65,16 @@ public class EventController {
     }
 
     public record EventView(long id, String name, int capacity, long available, String status, Instant createdAt,
-                            Instant startsAt, String venue, boolean online, String description) {
+                            Instant startsAt, String venue, boolean online, String description,
+                            String category) {
     }
 
     public record OrganiserEventView(EventView event, long held, long booked) {
     }
 
     public record CreateEventRequest(String name, Integer capacity, String startsAt, String venue,
-                                     Boolean online, String description, Boolean publish) {
+                                     Boolean online, String description, Boolean publish,
+                                     String category) {
     }
 
     private record Row(EventView event, long createdBy, long held, long booked, Instant serverTime) {
@@ -80,7 +85,8 @@ public class EventController {
                     rs.getString("status"),
                     Times.utc(rs.getObject("created_at", LocalDateTime.class)),
                     Times.utc(rs.getObject("starts_at", LocalDateTime.class)),
-                    rs.getString("venue"), rs.getBoolean("is_online"), rs.getString("description")),
+                    rs.getString("venue"), rs.getBoolean("is_online"), rs.getString("description"),
+                    rs.getString("category")),
             rs.getLong("created_by"), rs.getLong("held"), rs.getLong("booked"),
             Times.utc(rs.getObject("server_time", LocalDateTime.class)));
 
@@ -194,6 +200,11 @@ public class EventController {
         if (description != null && description.length() > 2000) {
             throw ApiException.badRequest("INVALID_DESCRIPTION", "Description must be 2000 characters or fewer.");
         }
+        String category = trimToNull(req.category());
+        if (category != null && !CATEGORIES.contains(category)) {
+            throw ApiException.badRequest("INVALID_CATEGORY",
+                    "Category must be one of " + String.join(", ", CATEGORIES) + ", or left empty.");
+        }
         boolean online = Boolean.TRUE.equals(req.online());
         boolean publish = Boolean.TRUE.equals(req.publish());
         final LocalDateTime start = startsAt;
@@ -202,8 +213,8 @@ public class EventController {
         jdbc.update(con -> {
             var ps = con.prepareStatement("""
                     INSERT INTO events (name, capacity, status, published_at, starts_at, venue, is_online,
-                                        description, created_by, created_at)
-                    VALUES (?, ?, ?, IF(?, UTC_TIMESTAMP(6), NULL), ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))
+                                        description, category, created_by, created_at)
+                    VALUES (?, ?, ?, IF(?, UTC_TIMESTAMP(6), NULL), ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))
                     """, java.sql.Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, name);
             ps.setInt(2, capacity);
@@ -213,7 +224,8 @@ public class EventController {
             ps.setString(6, venue);
             ps.setBoolean(7, online);
             ps.setString(8, description);
-            ps.setLong(9, me.id());
+            ps.setString(9, category);
+            ps.setLong(10, me.id());
             return ps;
         }, keys);
         long id = keys.getKey().longValue();

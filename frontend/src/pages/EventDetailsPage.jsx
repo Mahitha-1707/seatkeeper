@@ -3,11 +3,11 @@ import { Link, useParams } from 'react-router-dom';
 import * as api from '../api.js';
 import { syncClock } from '../clock.js';
 import { messageFor } from '../errors.js';
-import { availabilityLabel, formatEventDate, placeLabel, seats } from '../format.js';
+import { formatEventDate, placeLabel, seats } from '../format.js';
 import { usePageTitle, usePolling } from '../hooks.js';
-import HoldPanel from '../components/HoldPanel.jsx';
 import Notice from '../components/Notice.jsx';
-import StatusBadge from '../components/StatusBadge.jsx';
+import Poster, { categoryLabel, posterAccent } from '../components/Poster.jsx';
+import { BookedSummary, BookedTicket, HoldTicket } from '../components/Ticket.jsx';
 import { useAuth } from '../auth.jsx';
 
 const POLL_MS = 5000;
@@ -20,7 +20,9 @@ function QuantityPicker({ value, max, onChange }) {
     <div className="field">
       <label htmlFor="qty">Number of seats</label>
       <div className="qty">
-        <button type="button" onClick={() => onChange(clamp(value - 1))} disabled={value <= 1} aria-label="One fewer seat">-</button>
+        <button type="button" onClick={() => onChange(clamp(value - 1))} disabled={value <= 1} aria-label="One fewer seat">
+          <span aria-hidden="true">&minus;</span>
+        </button>
         <input
           id="qty"
           type="number"
@@ -35,9 +37,34 @@ function QuantityPicker({ value, max, onChange }) {
           }}
           aria-describedby="qty-hint"
         />
-        <button type="button" onClick={() => onChange(clamp(value + 1))} disabled={value >= max} aria-label="One more seat">+</button>
+        <button type="button" onClick={() => onChange(clamp(value + 1))} disabled={value >= max} aria-label="One more seat">
+          <span aria-hidden="true">+</span>
+        </button>
       </div>
-      <p id="qty-hint" className="hint">Up to {max} {max === 1 ? 'seat' : 'seats'} right now.</p>
+      <p id="qty-hint" className="hint">Up to {seats(max)} in one hold right now.</p>
+    </div>
+  );
+}
+
+/** Seats available, in words and as a bar. Text carries the meaning; the bar only supports it. */
+function SeatCount({ event }) {
+  const taken = event.capacity - event.available;
+  const soldOut = event.available <= 0;
+  return (
+    <div className="seat-count">
+      <p aria-live="polite">
+        {soldOut ? (
+          <span className="seat-count-big seat-count-out">Sold out</span>
+        ) : (
+          <>
+            <span className="seat-count-big">{event.available}</span>{' '}
+            <span className="seat-count-label">{event.available === 1 ? 'seat available' : 'seats available'}</span>
+          </>
+        )}
+        <span className="seat-count-of"> of {event.capacity}</span>
+      </p>
+      <progress className="meter" max={event.capacity} value={taken}
+                aria-label={`${taken} of ${event.capacity} seats taken or on hold`} />
     </div>
   );
 }
@@ -49,11 +76,13 @@ export default function EventDetailsPage() {
   const organiser = user?.role === 'ORGANISER';
   const [event, setEvent] = useState(null);
   const [holds, setHolds] = useState([]);
+  const [booked, setBooked] = useState([]);
   const [loadError, setLoadError] = useState(null);
   const [notFound, setNotFound] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
+  const [confirmed, setConfirmed] = useState(null);
   usePageTitle(event ? event.name : 'Event');
 
   const refresh = useCallback(async () => {
@@ -62,6 +91,7 @@ export default function EventDetailsPage() {
       if (mine) {
         syncClock(mine.serverTime);
         setHolds(mine.holds.filter((h) => h.status === 'HELD' && String(h.eventId) === String(id)));
+        setBooked(mine.bookings.filter((b) => b.status === 'CONFIRMED' && String(b.eventId) === String(id)));
       }
       setEvent(e);
       setLoadError(null);
@@ -78,17 +108,36 @@ export default function EventDetailsPage() {
     refresh();
   }, [refresh]);
 
+  const onConfirmed = useCallback((booking) => {
+    setNotice(null);
+    setConfirmed(booking);
+    refresh();
+  }, [refresh]);
+
   const onHold = async (e) => {
     e.preventDefault();
     setBusy(true);
     setNotice(null);
+    setConfirmed(null);
+    const wanted = Math.min(quantity, maxQty);
     try {
-      const hold = await api.holdSeats(event.id, quantity);
+      const hold = await api.holdSeats(event.id, wanted);
       syncClock(hold.serverTime);
       setQuantity(1);
+      // Show the ticket at once from the server's answer; the refresh below reconciles the rest.
+      setHolds([hold]);
       await refresh();
     } catch (err) {
-      setNotice({ kind: 'error', text: messageFor(err) });
+      if (err.code === 'NOT_ENOUGH_SEATS' && typeof err.details?.available === 'number') {
+        // Someone else took seats first: show the true count and offer what is left.
+        const n = err.details.available;
+        setQuantity(Math.max(1, n));
+        setNotice({ kind: 'warning', text: `Only ${seats(n)} ${n === 1 ? 'is' : 'are'} available now. Choose ${seats(n)} to continue.` });
+      } else if (err.code === 'SOLD_OUT') {
+        setNotice({ kind: 'warning', text: 'Sold out. Other people took the last seats while you were choosing. Seats from expired or cancelled holds come back here, so check again shortly.' });
+      } else {
+        setNotice({ kind: 'error', text: messageFor(err) });
+      }
       refresh();
     } finally {
       setBusy(false);
@@ -100,7 +149,7 @@ export default function EventDetailsPage() {
       <div className="empty">
         <h1>Event not found</h1>
         <p className="muted">This event does not exist or was removed.</p>
-        <div className="actions"><Link className="btn btn-primary" to="/events">Back to events</Link></div>
+        <div className="actions"><Link className="btn btn-primary" to="/events">Explore events</Link></div>
       </div>
     );
   }
@@ -111,81 +160,110 @@ export default function EventDetailsPage() {
         Could not load this event. {loadError}
       </Notice>
     ) : (
-      <div aria-busy="true" aria-label="Loading event" className="stack"><div className="skeleton" /><div className="skeleton" /></div>
+      <div aria-busy="true" aria-label="Loading event" className="event-layout">
+        <div className="event-main"><div className="skeleton skeleton-hero" /><div className="skeleton skeleton-line" /></div>
+        <div className="skeleton skeleton-panel" />
+      </div>
     );
   }
 
   const soldOut = event.available <= 0;
   const maxQty = Math.max(1, Math.min(event.available, event.capacity, MAX_PER_HOLD));
-  const hasActiveHold = holds.length > 0;
+  const shown = Math.min(quantity, maxQty);
+  const hold = holds[0];
+  const category = categoryLabel(event.category);
+
+  let panel;
+  if (organiser) {
+    panel = (
+      <>
+        <h2 id="book-title">Seats</h2>
+        <SeatCount event={event} />
+        <p className="muted">Organiser accounts manage events and cannot book seats. To book, sign in with an attendee account.</p>
+        <Link className="btn btn-secondary btn-block" to="/organiser">Go to my events</Link>
+      </>
+    );
+  } else if (confirmed) {
+    panel = (
+      <>
+        <h2 id="book-title" className="visually-hidden">Your booking</h2>
+        <BookedTicket booking={confirmed} event={event} animate>
+          <p className="ticket-instruction" role="status">Booking confirmed: {seats(confirmed.quantity)} for {event.name}.</p>
+          <div className="ticket-actions">
+            <Link className="btn btn-primary btn-block" to="/bookings">View My bookings</Link>
+            <button type="button" className="btn btn-secondary btn-block" onClick={() => setConfirmed(null)}>Book more seats</button>
+          </div>
+        </BookedTicket>
+      </>
+    );
+  } else if (hold) {
+    panel = (
+      <>
+        <h2 id="book-title" className="visually-hidden">Your hold</h2>
+        <HoldTicket key={hold.id} hold={hold} event={event} onChanged={onChanged} onConfirmed={onConfirmed} />
+      </>
+    );
+  } else {
+    panel = (
+      <>
+        <h2 id="book-title">Book seats</h2>
+        <SeatCount event={event} />
+        {soldOut ? (
+          <>
+            <button type="button" className="btn btn-primary btn-block" disabled>Sold out</button>
+            <p className="hint">All seats are booked or on hold. Seats from expired or cancelled holds return here automatically, so check back shortly.</p>
+          </>
+        ) : (
+          <form className="form" onSubmit={onHold}>
+            <QuantityPicker value={shown} max={maxQty} onChange={setQuantity} />
+            <button type="submit" className="btn btn-primary btn-block" disabled={busy} aria-busy={busy || undefined}>
+              {busy ? 'Holding seats...' : `Hold ${seats(shown)}`}
+            </button>
+            <p className="hint">Seats are held for 2 minutes while you confirm, then released if unconfirmed.</p>
+          </form>
+        )}
+      </>
+    );
+  }
 
   return (
-    <article aria-labelledby="event-title">
-      <p className="small"><Link to="/events">All events</Link></p>
-      <div className="page-head">
-        <div>
-          <h1 id="event-title">{event.name}</h1>
-        </div>
-      </div>
-
-      {notice && (
-        <div className="stack">
-          <Notice kind={notice.kind} onDismiss={() => setNotice(null)}
-                  action={notice.recover && !soldOut && !hasActiveHold && (
-                    <button type="button" className="btn btn-primary btn-small"
-                            onClick={() => document.getElementById('qty')?.focus()}>Hold seats again</button>
-                  )}>
-            {notice.text}
-          </Notice>
-        </div>
-      )}
-      {loadError && <Notice kind="warning">Seat counts may be out of date. {loadError}</Notice>}
-
-      <div className="details-grid section">
-        <div className="card-plain">
-          <h2>About this event</h2>
+    <article aria-labelledby="event-title" className="event-page" style={{ '--accent': posterAccent(event) }}>
+      <p className="crumb"><Link to="/events">All events</Link></p>
+      <div className="event-layout">
+        <div className="event-main">
+          <div className="event-hero"><Poster event={event} /></div>
+          {category && <p className="eyebrow">{category}</p>}
+          <h1 id="event-title" className="event-title">{event.name}</h1>
           <dl className="facts">
-            <dt>When</dt>
-            <dd>{formatEventDate(event.startsAt)}</dd>
-            <dt>Where</dt>
-            <dd>{placeLabel(event)}</dd>
-            <dt>Capacity</dt>
-            <dd>{seats(event.capacity)}</dd>
+            <div><dt>When</dt><dd>{formatEventDate(event.startsAt)}</dd></div>
+            <div><dt>Where</dt><dd>{placeLabel(event)}</dd></div>
+            <div><dt>Capacity</dt><dd>{seats(event.capacity)}, fixed</dd></div>
           </dl>
-          {event.description && <p className="description section">{event.description}</p>}
         </div>
 
-        <aside className="card stack" aria-labelledby="book-title">
-          <h2 id="book-title">{organiser ? 'Seats' : 'Book seats'}</h2>
-          <div>
-            <p className="availability" aria-live="polite">
-              {soldOut ? <StatusBadge status="SOLD_OUT" /> : availabilityLabel(event)}
-            </p>
-            <progress className="meter" max={event.capacity} value={event.capacity - event.available}
-                      aria-label={`${event.capacity - event.available} of ${event.capacity} seats taken or on hold`} />
-          </div>
-
-          {holds.map((hold) => <HoldPanel key={hold.id} hold={hold} onChanged={onChanged} />)}
-
-          {organiser ? (
-            <div className="stack">
-              <p className="muted">Organiser accounts manage events and cannot book seats. To book, sign in with an attendee account.</p>
-              <Link className="btn btn-secondary btn-block" to="/organiser">Go to my events</Link>
-            </div>
-          ) : hasActiveHold ? (
-            <p className="hint">You can have one active hold per event. Confirm or cancel it to hold different seats.</p>
-          ) : soldOut ? (
-            <p className="muted">All seats are taken or on hold. Seats from expired or cancelled holds return here automatically, so check back shortly.</p>
-          ) : (
-            <form className="form" onSubmit={onHold}>
-              <QuantityPicker value={Math.min(quantity, maxQty)} max={maxQty} onChange={setQuantity} />
-              <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-                {busy ? 'Holding seats...' : `Hold ${seats(Math.min(quantity, maxQty))}`}
-              </button>
-              <p className="hint">Seats are held for 2 minutes while you confirm. Unconfirmed seats are released automatically. Up to {MAX_PER_HOLD} seats per booking.</p>
-            </form>
+        <aside className="booking-panel" aria-labelledby="book-title">
+          {notice && (
+            <Notice kind={notice.kind} onDismiss={() => setNotice(null)}
+                    action={notice.recover && !soldOut && !hold && (
+                      <button type="button" className="btn btn-primary btn-small"
+                              onClick={() => { setNotice(null); document.getElementById('qty')?.focus(); }}>
+                        Hold seats again
+                      </button>
+                    )}>
+              {notice.text}
+            </Notice>
           )}
+          {loadError && <Notice kind="warning">Seat counts may be out of date. {loadError}</Notice>}
+          {panel}
+          {!organiser && !confirmed && <BookedSummary bookings={booked} />}
         </aside>
+
+        <section className="event-about" aria-labelledby="about-title">
+          <h2 id="about-title">About this event</h2>
+          {event.description
+            ? <p className="description">{event.description}</p>
+            : <p className="muted">The organiser has not added a description.</p>}
+        </section>
       </div>
     </article>
   );

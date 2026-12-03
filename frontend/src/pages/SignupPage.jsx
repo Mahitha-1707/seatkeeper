@@ -295,9 +295,9 @@ export default function SignupPage() {
 
   return (
     <AuthLayout
-      title="Create your account"
+      title="Create an account"
       subtitle="Book seats as an attendee, or run events as an organiser."
-      alt={<p>Already have an account? <Link to="/login">Log in</Link></p>}
+      alt={<p>Already have an account? <Link to="/login">Sign in</Link></p>}
     >
       {config === null && <p className="muted auth-body" role="status">Loading...</p>}
       {config && (config.emailVerification ? <VerifiedSignup /> : <DirectSignup />)}

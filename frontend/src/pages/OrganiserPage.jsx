@@ -7,8 +7,9 @@ import { bookingRef, formatDateTime, formatEventDate, placeLabel, seats } from '
 import { usePageTitle, usePolling } from '../hooks.js';
 import Notice from '../components/Notice.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
+import Poster, { CATEGORIES, categoryLabel } from '../components/Poster.jsx';
 
-const EMPTY = { name: '', capacity: '', startsAt: '', venue: '', online: false, description: '', publish: false };
+const EMPTY = { name: '', capacity: '', startsAt: '', venue: '', online: false, description: '', category: '', publish: false };
 
 function CreateEventForm({ onCreated }) {
   const [form, setForm] = useState(EMPTY);
@@ -43,6 +44,7 @@ function CreateEventForm({ onCreated }) {
         venue: form.venue.trim() || null,
         online: form.online,
         description: form.description.trim() || null,
+        category: form.category || null,
         publish: form.publish,
       });
       setForm(EMPTY);
@@ -61,8 +63,10 @@ function CreateEventForm({ onCreated }) {
   });
 
   return (
+    <div className="create-layout">
     <form className="card form" onSubmit={onSubmit} noValidate aria-labelledby="create-title">
       <h2 id="create-title">Create an event</h2>
+      <p className="muted small">Fields marked optional can be left empty. Everything else is required.</p>
       {formError && <Notice kind="error">{formError}</Notice>}
       <div className="field">
         <label htmlFor="ev-name">Event name</label>
@@ -72,7 +76,7 @@ function CreateEventForm({ onCreated }) {
       </div>
       <div className="field-row">
         <div className="field">
-          <label htmlFor="ev-capacity">Seat capacity</label>
+          <label htmlFor="ev-capacity">Seat capacity <span className="required">(fixed)</span></label>
           <input id="ev-capacity" type="number" inputMode="numeric" min="1" max="100000" step="1"
                  value={form.capacity} onChange={set('capacity')} required {...err('capacity')} />
           <p id="ev-capacity-hint" className="hint">Fixed after creation. It cannot be edited later.</p>
@@ -95,6 +99,14 @@ function CreateEventForm({ onCreated }) {
         <input type="checkbox" checked={form.online} onChange={set('online')} /> Online event
       </label>
       <div className="field">
+        <label htmlFor="ev-category">Kind of event <span className="optional">(optional)</span></label>
+        <select id="ev-category" value={form.category} onChange={set('category')} aria-describedby="ev-category-hint">
+          <option value="">Not specified</option>
+          {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+        </select>
+        <p id="ev-category-hint" className="hint">Chooses the poster artwork. Without one, the event gets a general design.</p>
+      </div>
+      <div className="field">
         <label htmlFor="ev-description">Description <span className="optional">(optional)</span></label>
         <textarea id="ev-description" maxLength={2000} value={form.description} onChange={set('description')} aria-describedby="ev-description-hint" />
         <p id="ev-description-hint" className="hint">What attendees should know or bring. Up to 2000 characters.</p>
@@ -109,6 +121,28 @@ function CreateEventForm({ onCreated }) {
         </button>
       </div>
     </form>
+    <aside className="poster-preview" aria-label="Poster preview">
+      <p className="eyebrow">Preview</p>
+      <div className="event-card preview-card">
+        <div className="event-card-art">
+          <Poster event={{ id: 'preview', category: form.category || null }} />
+          {form.category && <span className="event-card-tag">{categoryLabel(form.category)}</span>}
+        </div>
+        <div className="event-card-body">
+          <p className="event-card-title">{form.name.trim() || 'Your event name'}</p>
+          <p className="event-card-meta">
+            <span>{form.startsAt ? formatEventDate(new Date(form.startsAt).toISOString()) : 'Date to be announced'}</span>
+            <span>{placeLabel({ venue: form.venue.trim(), online: form.online })}</span>
+          </p>
+          <p className="event-card-seats">
+            {/^\d+$/.test(form.capacity.trim()) && Number(form.capacity) > 0
+              ? `${form.capacity.trim()} ${Number(form.capacity) === 1 ? 'seat' : 'seats'} available` : 'Seats available'}
+          </p>
+        </div>
+      </div>
+      {!form.category && <p className="hint">Events without a kind get one of several general designs, fixed when the event is created.</p>}
+    </aside>
+    </div>
   );
 }
 
@@ -204,7 +238,7 @@ function AttendeesPanel({ event, onClose }) {
 }
 
 export default function OrganiserPage() {
-  usePageTitle('Organiser dashboard');
+  usePageTitle('My events');
   const { user } = useAuth();
   const [rows, setRows] = useState(null);
   const [loadError, setLoadError] = useState(null);
@@ -251,12 +285,17 @@ export default function OrganiserPage() {
     <section aria-labelledby="org-title">
       <div className="page-head">
         <div>
-          <h1 id="org-title">Organiser dashboard</h1>
+          <h1 id="org-title" className="display">My events</h1>
           <p className="muted">Create events, publish them, and see live seat numbers and attendees for the events you run.</p>
         </div>
       </div>
 
-      {notice && <Notice kind={notice.kind} onDismiss={() => setNotice(null)}>{notice.text}</Notice>}
+      {notice && (
+        <Notice kind={notice.kind} onDismiss={() => setNotice(null)}
+                action={notice.eventId && <Link className="btn btn-primary btn-small" to={`/events/${notice.eventId}`}>Open event</Link>}>
+          {notice.text}
+        </Notice>
+      )}
 
       <div className="section">
         <h2>Your events</h2>
@@ -286,8 +325,13 @@ export default function OrganiserPage() {
                 {rows.map(({ event, held, booked }) => (
                   <tr key={event.id}>
                     <td data-label="Event">
-                      <Link to={`/events/${event.id}`}>{event.name}</Link>
-                      <br /><span className="muted small">{formatEventDate(event.startsAt)}, {placeLabel(event)}</span>
+                      <div className="org-event">
+                        <div className="history-thumb"><Poster event={event} /></div>
+                        <div>
+                          <Link to={`/events/${event.id}`}>{event.name}</Link>
+                          <br /><span className="muted small">{formatEventDate(event.startsAt)}, {placeLabel(event)}</span>
+                        </div>
+                      </div>
                     </td>
                     <td data-label="Status"><StatusBadge status={event.status} /></td>
                     <td data-label="Capacity" className="num">{event.capacity}</td>
@@ -321,7 +365,8 @@ export default function OrganiserPage() {
 
       <div className="section">
         <CreateEventForm onCreated={(e) => {
-          setNotice({ kind: 'success', text: e.status === 'PUBLISHED' ? `Event created and published: ${e.name}.` : `Draft created: ${e.name}. Publish it when it is ready.` });
+          setNotice({ kind: 'success', eventId: e.id, text: e.status === 'PUBLISHED' ? `Event created and published: ${e.name}. It is now listed in Explore events.` : `Draft created: ${e.name}. Publish it when it is ready.` });
+          window.scrollTo({ top: 0, behavior: 'smooth' });
           refresh();
         }} />
       </div>

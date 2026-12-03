@@ -60,8 +60,8 @@ export default function LoginPage() {
 
   return (
     <AuthLayout
-      title="Log in"
-      subtitle="Book and manage seats for workshops and events."
+      title="Sign in"
+      subtitle="Welcome back. Sign in to hold and book seats, or to manage your events."
       alt={<p>New to SeatKeeper? <Link to="/signup">Create an account</Link></p>}
     >
       <form className="form" onSubmit={onSubmit} noValidate>
@@ -96,7 +96,7 @@ export default function LoginPage() {
         {/* After the password field so keyboard order is email, password, show, forgot, submit. */}
         <p className="small forgot-link"><Link to="/forgot-password">Forgot password?</Link></p>
         <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-          {busy ? 'Logging in...' : 'Log in'}
+          {busy ? 'Signing in...' : 'Sign in'}
         </button>
       </form>
     </AuthLayout>

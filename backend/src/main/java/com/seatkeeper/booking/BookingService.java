@@ -368,7 +368,24 @@ public class BookingService {
                     return m;
                 },
                 me.id());
-        return Map.of("holds", holds, "bookings", bookings, "serverTime", Times.utc(now));
+        // Display details for every event above, keyed by event id, so the interface can draw each
+        // ticket with its event's poster, date and place. Same user filter as the lists (G4).
+        Map<String, Object> events = new LinkedHashMap<>();
+        jdbc.query("""
+                SELECT e.id, e.category, e.starts_at, e.venue, e.is_online FROM events e
+                WHERE e.id IN (SELECT event_id FROM holds WHERE user_id = ?
+                               UNION SELECT event_id FROM bookings WHERE user_id = ?)
+                """,
+                rs -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("category", rs.getString("category"));
+                    m.put("startsAt", Times.utc(rs.getObject("starts_at", LocalDateTime.class)));
+                    m.put("venue", rs.getString("venue"));
+                    m.put("online", rs.getBoolean("is_online"));
+                    events.put(String.valueOf(rs.getLong("id")), m);
+                },
+                me.id(), me.id());
+        return Map.of("holds", holds, "bookings", bookings, "events", events, "serverTime", Times.utc(now));
     }
 
     // ------------------------------------------------------------------ queries

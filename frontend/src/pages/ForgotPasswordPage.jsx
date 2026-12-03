@@ -234,7 +234,7 @@ export default function ForgotPasswordPage() {
   return (
     <AuthLayout
       title="Reset your password"
-      alt={<p><Link to="/login">Back to log in</Link></p>}
+      alt={<p><Link to="/login">Back to sign in</Link></p>}
     >
       {config === null && <p className="muted auth-body" role="status">Loading...</p>}
       {config && (config.passwordReset ? <ResetByEmail /> : <ContactSupport />)}
