@@ -209,23 +209,38 @@ public final class TicketPdf {
 
     private void header(TicketService.TicketData t) throws IOException {
         float mid = CARD_TOP - HEADER_H / 2;
-        // The SeatKeeper mark: a marigold ticket with a notch on each side.
-        fill(MARIGOLD);
-        roundRect(MAIN_X, mid - 10, 30, 20, 3);
-        cs.fill();
-        fill(NAVY);
-        circle(MAIN_X, mid, 4.5f);
-        cs.fill();
-        circle(MAIN_X + 30, mid, 4.5f);
-        cs.fill();
-        text(bold, 17, WHITE, MAIN_X + 42, mid - 6, "SeatKeeper");
-        text(regular, 8.5f, SOFT_WHITE, MAIN_X + 42 + width(bold, 17, "SeatKeeper") + 6, mid - 5.5f, "by OrbitQo");
+        mark(MAIN_X, mid - 13.5f, 0.5f);
+        text(bold, 17, WHITE, MAIN_X + 38, mid - 6, "SeatKeeper");
+        text(regular, 8.5f, SOFT_WHITE, MAIN_X + 38 + width(bold, 17, "SeatKeeper") + 6, mid - 5.5f, "by OrbitQo");
 
         float right = CARD_X + CARD_W - 22;
         String kind = "ADMISSION TICKET";
         text(bold, 10, MARIGOLD, right - width(bold, 10, kind), mid + 2, kind);
         String id = "Ticket ID " + t.bookingRef();
         text(regular, 9, SOFT_WHITE, right - width(regular, 9, id), mid - 11, id);
+    }
+
+    /**
+     * The SeatKeeper mark (as in the site's Wordmark): a theatre seat whose backrest is a notched
+     * ticket. It is 56 by 54 units, scaled by {@code s}, with its bottom left corner at x, y.
+     */
+    private void mark(float x, float y, float s) throws IOException {
+        fill(MARIGOLD);
+        topRoundRect(x + 9 * s, y + 22 * s, 38 * s, 32 * s, 7 * s);  // backrest
+        cs.fill();
+        roundRect(x, y + 5 * s, 56 * s, 13 * s, 4 * s);              // seat
+        cs.fill();
+        for (int side = 0; side < 2; side++) {
+            roundRect(x + side * 50 * s, y + 9 * s, 6 * s, 23 * s, 3 * s); // armrest
+            cs.fill();
+            cs.addRect(x + (9 + side * 32) * s, y, 6 * s, 6 * s);          // foot
+            cs.fill();
+        }
+        fill(NAVY);
+        circle(x + 9 * s, y + 37 * s, 4.5f * s);
+        cs.fill();
+        circle(x + 47 * s, y + 37 * s, 4.5f * s);
+        cs.fill();
     }
 
     private void stub(TicketService.TicketData t, float headerBottom) throws IOException {

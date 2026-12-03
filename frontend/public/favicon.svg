@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- SeatKeeper mark: a marigold admission ticket with a notch on each side and a perforation. -->
+  <!-- SeatKeeper mark: a theatre seat whose backrest is a notched ticket. -->
   <rect width="64" height="64" rx="14" fill="#0A1020"/>
-  <path fill="#FFC64A" fill-rule="evenodd" d="M12 18h40a3 3 0 0 1 3 3v6.5a4.5 4.5 0 0 0 0 9V43a3 3 0 0 1-3 3H12a3 3 0 0 1-3-3v-6.5a4.5 4.5 0 0 0 0-9V21a3 3 0 0 1 3-3zm27 5h-3v4h3zm0 7h-3v4h3zm0 7h-3v4h3z"/>
+  <path transform="translate(9.6 9.6) scale(.7)" fill="#FFC64A" d="M20 5h24a7 7 0 0 1 7 7v5.5a4.5 4.5 0 0 0 0 9V37H13V26.5a4.5 4.5 0 0 0 0-9V12a7 7 0 0 1 7-7zM4 30a3 3 0 0 1 6 0v11h44V30a3 3 0 0 1 6 0v19a5 5 0 0 1-5 5h-4v5h-6v-5H19v5h-6v-5H9a5 5 0 0 1-5-5z"/>
 </svg>
