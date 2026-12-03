@@ -323,6 +323,20 @@ Checks: backend 82/82 including `EventPhaseIT` (each kind of event lands in the 
 
 Production: I approved promotion; `main` moved from `38e4ea5` to `1c5e671`. The new code was answering about a minute after the push (the event list returned `phaseCounts`). Smoke 24/24; the site serves the same bundle as staging; a hold on TechFest 2026 was refused. Production then had Intro to Spring Boot workshop (1 to 2 Dec, booking also closed by hand) and TechFest 2026 as Completed, and Code Race 2k26 and Guest Talk as Upcoming. Nothing was ongoing on production, so that group was only seen locally and on staging.
 
+## Camera scanning and tickets in other scripts (3 Dec 2026)
+
+I asked to fix two known gaps: Check tickets had no camera scanning, and PDF tickets printed characters outside Western European languages (such as Devanagari) as "?".
+
+Built (`029f3a0`, no migration):
+- Scanning: Check tickets reads the ticket's QR code with the device camera. Frames are decoded in the browser with jsQR (loaded only when scanning starts), so it does not need the browser barcode API that desktop Chrome on Windows lacks. After each ticket it pauses until "Scan next ticket", so the result stays up and the same ticket is not read twice. Typing the code still works.
+- Ticket text: what the built-in PDF fonts cannot show is shaped with bundled Noto fonts (3 MB, Open Font License) and drawn as outlines, so letters join and reorder correctly. Covered: the main Indian scripts, Arabic and Urdu, Greek, Cyrillic, accented Latin and emoji. Fonts load on demand, and a ticket still renders if they cannot. Limits: Chinese, Japanese, Korean and other scripts still print as "?", and outlined text cannot be selected in the PDF.
+
+Checks: backend 86/86 including `TicketTextTest`; lint and build; rendered tickets in each script looked at by eye. Scanning was tested with a simulated camera showing QR codes from real ticket PDFs: admitted, next ticket, already used, unrelated QR code, blocked camera, camera off after leaving the page, phone layout. CI #110 passed. Staging: smoke 29/29, a Hindi, Kannada and Tamil ticket correct, scanning works under the live security headers. Not tested: a physical camera.
+
+Two false alarms, both from this computer's network: the first push failed while git's last line said "Everything up-to-date" (now checked against the remote), and staging downloads seemed to take 45 s, of which about 42 s was connecting and 1 to 5 s the server.
+
+Production: I approved promotion; `main` moved from `8a29a75` to `029f3a0`. The smoke test now signs up its attendee with a Hindi name and downloads a ticket, which only the new version prints correctly: 25/25, under 4 s for that ticket.
+
 ## Launch status
 
 Live at https://seatkeeper.orbitqo.in with the hard-gate release and the redesigned UI. Verified email signup is live in production (Resend, `otp-notify.orbitqo.in`). Password reset by email, the owner details, the least-privilege production database users and the admin password rotation are done. Still pending, both for the owner: making the repository public at the deadline, and the submission form (due by the end of Friday 4 December 2026).
