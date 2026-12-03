@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import * as api from '../api.js';
-import { formatDateTime, formatEventDate } from '../format.js';
+import { formatDateTime, formatEventDate, rupees } from '../format.js';
 import { usePolling } from '../hooks.js';
 
 const POLL_MS = 30000;
@@ -24,6 +24,8 @@ function describe(change) {
       return to ? `Venue changed to ${to}${from ? ` (was ${from})` : ''}.` : 'The venue was removed.';
     case 'online':
       return to === 'true' ? 'It is now also online.' : 'It is no longer online.';
+    case 'price':
+      return `Price changed to ${Number(to) ? `${rupees(to)} per seat` : 'free'} (was ${Number(from) ? rupees(from) : 'free'}).`;
     case 'description':
       return 'The description was updated.';
     case 'contactEmail':

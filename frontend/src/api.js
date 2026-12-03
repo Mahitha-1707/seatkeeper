@@ -43,7 +43,67 @@ export function setToken(token) {
   writeStorage(TOKEN_KEY, token);
 }
 
-async function request(method, path, { body, headers = {}, timeoutMs = 15000 } = {}) {
+// ---------------------------------------------------------------- waking a sleeping server
+// Free hosting can put the server to sleep when nobody uses it, and starting it takes about a minute.
+// Requests wait for it here, so people see a "connecting" message and not an error.
+
+const ASLEEP_AFTER_MS = 8 * 60 * 1000;
+const WAKE_LIMIT_MS = 150 * 1000;
+let lastAnswerAt = 0;
+let waking = null;
+
+async function waitForServer() {
+  const started = Date.now();
+  const announce = (on) => window.dispatchEvent(new CustomEvent('seatkeeper:waking', { detail: on }));
+  const slow = setTimeout(() => announce(true), 2500);
+  try {
+    for (let failures = 0; Date.now() - started < WAKE_LIMIT_MS;) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 60000);
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store', signal: controller.signal });
+        if (res.ok) {
+          lastAnswerAt = Date.now();
+          return true;
+        }
+      } catch (err) {
+        failures += 1;
+        if (err.name !== 'AbortError' && failures >= 3) return false; // offline, not asleep
+      } finally {
+        clearTimeout(timer);
+      }
+      await sleep(2000);
+    }
+    return false;
+  } finally {
+    clearTimeout(slow);
+    announce(false);
+  }
+}
+
+/** Resolves when the server answers (true) or cannot be reached (false). Callers share one wait. */
+export function wakeServer() {
+  if (!waking) waking = waitForServer().finally(() => { waking = null; });
+  return waking;
+}
+
+/** A timeout or gateway error that the app itself did not send: the server may be starting up. */
+function looksAsleep(err) {
+  return err.code === 'TIMEOUT' || /^HTTP_50[0234]$/.test(err.code);
+}
+
+async function request(method, path, options) {
+  // Changes are sent once, to a server known to be up: a sign-up that timed out could have worked.
+  if (method !== 'GET' && Date.now() - lastAnswerAt > ASLEEP_AFTER_MS) await wakeServer();
+  try {
+    return await send(method, path, options);
+  } catch (err) {
+    if (method === 'GET' && looksAsleep(err) && await wakeServer()) return send(method, path, options);
+    throw err;
+  }
+}
+
+async function send(method, path, { body, headers = {}, timeoutMs = 15000 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const token = getToken();
@@ -82,6 +142,7 @@ async function request(method, path, { body, headers = {}, timeoutMs = 15000 } =
     }
   }
 
+  if (res.ok || (data && data.error)) lastAnswerAt = Date.now();
   if (!res.ok) {
     if (res.status === 401 && token) {
       setToken(null);
@@ -98,8 +159,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ---------------------------------------------------------------- auth
 
+// A server that has just started is slow for its first few requests.
+const AUTH_TIMEOUT_MS = 45000;
+
 export async function signup(email, password, displayName, role) {
-  const { data } = await request('POST', '/auth/signup', { body: { email, password, displayName, role } });
+  const { data } = await request('POST', '/auth/signup', { body: { email, password, displayName, role }, timeoutMs: AUTH_TIMEOUT_MS });
   setToken(data.token);
   return data.user;
 }
@@ -149,7 +213,7 @@ export async function resetComplete(resetToken, password) {
 }
 
 export async function login(email, password) {
-  const { data } = await request('POST', '/auth/login', { body: { email, password } });
+  const { data } = await request('POST', '/auth/login', { body: { email, password }, timeoutMs: AUTH_TIMEOUT_MS });
   setToken(data.token);
   return data.user;
 }

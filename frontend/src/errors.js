@@ -10,6 +10,7 @@ const MESSAGES = {
   INVALID_PASSWORD: 'Password must be 8 to 72 characters.',
   INVALID_NAME: 'Enter a name of 1 to 200 characters.',
   INVALID_CAPACITY: 'Capacity must be a whole number from 1 to 100,000.',
+  INVALID_PRICE: 'Price must be a whole number of rupees from 0 (free) to 1,00,000.',
   INVALID_START: 'Enter a valid start date and time.',
   INVALID_END: 'The end time must be after the start time. Set a start time first.',
   INVALID_VENUE: 'Venue must be 200 characters or fewer.',

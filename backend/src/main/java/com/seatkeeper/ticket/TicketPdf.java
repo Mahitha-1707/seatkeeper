@@ -125,7 +125,8 @@ public final class TicketPdf {
                 new Field[] {new Field("DATE", dateText(t, zone)), new Field("TIME", timeText(t, zone))},
                 new Field[] {new Field("VENUE", placeText(t))},
                 new Field[] {new Field("ATTENDEE", t.attendeeName()), new Field("TICKET TYPE", "General admission")},
-                new Field[] {new Field("TICKETS", admits(t.quantity())), new Field("PAYMENT", "No payment required")},
+                new Field[] {new Field("TICKETS", admits(t.quantity())), new Field("PAYMENT",
+                        t.amountDue() == 0 ? "No payment required" : rupees(t.amountDue()) + " at the venue")},
                 new Field[] {new Field("BOOKED ON", stamp(t.bookedAt(), zone)), new Field("STATUS", "Confirmed")});
 
         float headerBottom = CARD_TOP - HEADER_H;
@@ -305,6 +306,8 @@ public final class TicketPdf {
             "This ticket is valid while booking " + t.bookingRef() + " is confirmed. If you cancel the booking in"
                     + " My bookings, this ticket stops working.",
             "All times are shown in the " + zone.getId() + " time zone (" + zoneLabel + ").",
+            t.amountDue() == 0 ? null : "Payment of " + rupees(t.amountDue()) + " (" + rupees(t.price())
+                    + " per seat) is collected at the venue. Nothing is charged online.",
             contactLine(t),
             "Issued to " + t.attendeeName() + " (" + t.attendeeEmail() + ") on " + stamp(issuedAt, zone) + ".",
         };
@@ -375,6 +378,16 @@ public final class TicketPdf {
                 ? t.contactEmail() + " or " + t.contactPhone()
                 : t.contactEmail() != null ? t.contactEmail() : t.contactPhone();
         return "Questions about the event? Contact the organiser: " + how + ".";
+    }
+
+    /** Rupees with Indian digit grouping: 1,000 and 1,00,000. */
+    static String rupees(long amount) {
+        String digits = Long.toString(amount);
+        if (digits.length() <= 3) {
+            return "\u20B9" + digits;
+        }
+        int split = digits.length() - 3;
+        return "\u20B9" + digits.substring(0, split).replaceAll("(?<=\\d)(?=(\\d\\d)+$)", ",") + "," + digits.substring(split);
     }
 
     private static String admits(int quantity) {

@@ -408,7 +408,7 @@ public class BookingService {
         // Display details for every event above, keyed by event id, so the interface can draw each
         // ticket with its event's poster, date and place. Same user filter as the lists (G4).
         Map<String, Object> events = new LinkedHashMap<>();
-        jdbc.query("SELECT e.id, e.category, e.starts_at, e.ends_at, e.venue, e.is_online, " + phases.sql("e") + " AS phase"
+        jdbc.query("SELECT e.id, e.category, e.price, e.starts_at, e.ends_at, e.venue, e.is_online, " + phases.sql("e") + " AS phase"
                 + " FROM events e WHERE e.id IN (SELECT event_id FROM holds WHERE user_id = ?"
                 + " UNION SELECT event_id FROM bookings WHERE user_id = ?)",
                 rs -> {
@@ -417,6 +417,7 @@ public class BookingService {
                     m.put("startsAt", Times.utc(rs.getObject("starts_at", LocalDateTime.class)));
                     m.put("venue", rs.getString("venue"));
                     m.put("online", rs.getBoolean("is_online"));
+                    m.put("price", rs.getInt("price"));
                     Instant endsAt = Times.utc(rs.getObject("ends_at", LocalDateTime.class));
                     if (endsAt != null) {
                         m.put("endsAt", endsAt);

@@ -40,7 +40,12 @@ public class TicketService {
     public record TicketData(long bookingId, int quantity, String status, Instant bookedAt, String ticketCode,
                              long eventId, String eventName, Instant startsAt, Instant endsAt, String venue,
                              boolean online, String attendeeName, String attendeeEmail, Instant checkedInAt,
-                             String contactEmail, String contactPhone) {
+                             String contactEmail, String contactPhone, int price) {
+
+        /** Rupees to collect at the venue for the whole booking; 0 for a free event. */
+        public long amountDue() {
+            return (long) price * quantity;
+        }
 
         public String bookingRef() {
             return ref(bookingId);
@@ -52,13 +57,14 @@ public class TicketService {
      * ADMITTED (marked used now), ALREADY_USED (used before, at {@code checkedInAt}) or CANCELLED.
      */
     public record CheckView(String bookingRef, long eventId, String eventName, String attendeeName,
-                            int quantity, String status, Instant startsAt, Instant checkedInAt, String result) {
+                            int quantity, String status, Instant startsAt, Instant checkedInAt, String result,
+                            long amountDue) {
     }
 
     private static final String SELECT = """
             SELECT b.id, b.quantity, b.status, b.created_at, b.ticket_code, b.checked_in_at,
                    e.id AS event_id, e.name, e.starts_at, e.ends_at, e.venue, e.is_online,
-                   e.contact_email, e.contact_phone,
+                   e.contact_email, e.contact_phone, e.price,
                    u.display_name, u.email
             FROM bookings b
             JOIN events e ON e.id = b.event_id
@@ -74,7 +80,7 @@ public class TicketService {
             rs.getString("venue"), rs.getBoolean("is_online"),
             rs.getString("display_name"), rs.getString("email"),
             Times.utc(rs.getObject("checked_in_at", LocalDateTime.class)),
-            rs.getString("contact_email"), rs.getString("contact_phone"));
+            rs.getString("contact_email"), rs.getString("contact_phone"), rs.getInt("price"));
 
     /**
      * The attendee's own confirmed booking, with its entry code (created on first use).
@@ -143,7 +149,7 @@ public class TicketService {
 
     private static CheckView view(TicketData t, String result) {
         return new CheckView(t.bookingRef(), t.eventId(), t.eventName(), t.attendeeName(), t.quantity(), t.status(),
-                t.startsAt(), t.checkedInAt(), result);
+                t.startsAt(), t.checkedInAt(), result, t.amountDue());
     }
 
     private Optional<TicketData> load(AuthUser me, long bookingId) {

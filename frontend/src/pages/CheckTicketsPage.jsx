@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as api from '../api.js';
 import { messageFor } from '../errors.js';
-import { formatDateTime, formatEventDate, formatTime, seats } from '../format.js';
+import { formatDateTime, formatEventDate, formatTime, rupees, seats } from '../format.js';
 import { usePageTitle } from '../hooks.js';
 import QrScanner from '../components/QrScanner.jsx';
 
@@ -38,6 +38,7 @@ function Verdict({ result }) {
   return (
     <div className={`check-result ${admitted ? 'check-result-valid' : 'check-result-void'}`} role="status">
       <p className="check-verdict">{verdict}</p>
+      {admitted && t.amountDue > 0 && <p className="check-collect">Collect {rupees(t.amountDue)}</p>}
       {admitted && <p>Ticket checked in and marked as used at {formatTime(t.checkedInAt)}. It cannot be used again.</p>}
       {t.result === 'ALREADY_USED' && (
         <p>This ticket was already used at {formatDateTime(t.checkedInAt)}. Do not admit on it again.</p>

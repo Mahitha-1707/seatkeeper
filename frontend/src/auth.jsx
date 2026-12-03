@@ -11,7 +11,8 @@ export function AuthProvider({ children }) {
     if (!api.getToken()) return;
     api.me()
       .then(setUser)
-      .catch(() => api.setToken(null))
+      // Only a refused session signs you out (api.js clears it); a server that did not answer does not.
+      .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
 

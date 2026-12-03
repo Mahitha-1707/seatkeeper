@@ -1,9 +1,8 @@
 name: Keep production awake
 
-# Render's free tier puts the API to sleep after about 15 minutes without traffic, and the next
-# request then waits about 50 seconds. Pinging the health endpoint every 10 minutes keeps it awake.
-# GitHub may delay scheduled runs, so an occasional cold start is still possible.
-# Free Render hours are limited per month: disable this workflow once judging is over.
+# A backup only. The server pings itself every 5 minutes (KeepAwake), which is what keeps it awake.
+# GitHub does not guarantee scheduled runs: this one is set to every 10 minutes but ran 4 times in
+# 4 days. When it does run, it wakes the server if it has gone to sleep.
 
 on:
   schedule:

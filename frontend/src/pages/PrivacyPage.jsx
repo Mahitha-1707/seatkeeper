@@ -30,7 +30,7 @@ export default function PrivacyPage() {
       </ul>
 
       <h2>What we do not do</h2>
-      <p>We do not take payments, sell data, show advertising, or use analytics or tracking cookies. SeatKeeper itself sets no cookies.</p>
+      <p>We do not take payments online, sell data, show advertising, or use analytics or tracking cookies. SeatKeeper itself sets no cookies.</p>
 
       <h2>How we use your data</h2>
       <ul>

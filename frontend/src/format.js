@@ -30,6 +30,21 @@ export function seats(n) {
   return `${n} ${n === 1 ? 'seat' : 'seats'}`;
 }
 
+/** Indian rupees, with Indian digit grouping: 1,000 and 1,00,000. */
+export function rupees(n) {
+  return `₹${Number(n).toLocaleString('en-IN')}`;
+}
+
+/** "₹500 per seat, pay at the venue" or "Free". Nothing is ever charged online. */
+export function priceLabel(event) {
+  return event.price > 0 ? `${rupees(event.price)} per seat, pay at the venue` : 'Free';
+}
+
+/** "₹1,000 at the venue" for a number of seats; empty for a free event. */
+export function amountDue(event, quantity) {
+  return event?.price > 0 ? `${rupees(event.price * quantity)} at the venue` : '';
+}
+
 /** Readable booking reference derived from the booking id, e.g. SK-000042. */
 export function bookingRef(id) {
   return `SK-${String(id).padStart(6, '0')}`;

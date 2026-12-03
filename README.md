@@ -2,7 +2,7 @@
 
 Organisers create events (a workshop, for example) with a fixed seat capacity. Signed-in users hold seats for two minutes, then confirm or cancel. The backend guarantees that it never allocates more seats than exist, even when many users book at the same moment on several backend instances.
 
-Also included: PDF tickets with a QR code, checking tickets in at the door with the camera, upcoming/ongoing/completed events, booking that closes by itself when an event starts, and notifications when an event you booked changes.
+Also included: event prices paid at the venue, PDF tickets with a QR code, checking tickets in at the door with the camera, upcoming/ongoing/completed events, booking that closes by itself when an event starts, and notifications when an event you booked changes.
 
 | Part | Stack | Folder |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ snovasys/
 ├── README.md, PROMPTS.md, Dockerfile, .env.example
 ├── database/   01_create_database_and_user.sql, 02_verify.sql, 03_make_organiser.sql
 ├── backend/    Spring Boot API: pom.xml, mvnw; src/main/java/com/seatkeeper/{auth,booking,ticket,email,common}
-│               Flyway migrations V1 to V11 in src/main/resources/db/migration; integration tests in src/test
+│               Flyway migrations V1 to V12 in src/main/resources/db/migration; integration tests in src/test
 └── frontend/   React app: src/{pages,components}, styles.css
 ```
 
@@ -54,7 +54,7 @@ npm run dev
 
 **4. Try it.** Sign up and choose **Organiser**, create an event and tick **Publish now**. In a private window, sign up with another email and choose **Attendee**, hold seats, then confirm.
 
-**5. Run the tests** (86 tests, nearly all on real MySQL, using the `seatbook_test` database from step 1):
+**5. Run the tests** (87 tests, nearly all on real MySQL, using the `seatbook_test` database from step 1):
 
 ```bash
 cd backend
@@ -94,7 +94,7 @@ Optional settings (email codes, organiser seeding, separate migration user) are 
 This creates `seatbook` (the app), `seatbook_test` (integration tests only) and the user `seatbook_app@localhost`. Flyway creates the tables when Spring Boot starts. Do not create the tables by hand.
 
 ### Migrations
-Flyway migration files live in `backend/src/main/resources/db/migration/` and are named `V<version>__<description>.sql`. To change the schema, add a new file numbered after the last one, such as `V12__add_event_rating.sql`; never edit a migration that has already run. Flyway records applied versions in `flyway_schema_history`.
+Flyway migration files live in `backend/src/main/resources/db/migration/` and are named `V<version>__<description>.sql`. To change the schema, add a new file numbered after the last one, such as `V13__add_event_rating.sql`; never edit a migration that has already run. Flyway records applied versions in `flyway_schema_history`.
 
 ### Verify (after Spring Boot has started once)
 Open `database/02_verify.sql` and run it. It shows the Flyway history, tables, constraints, users and roles, live seat counts per event, holds with their effective status, bookings and stored confirmations. The two invariant queries at the end (section 9) must return **no rows**.
@@ -118,11 +118,12 @@ Right-click the project, **Run As > Run Configurations...**, select (or create) 
 | `ORGANISER_EMAIL`, `ORGANISER_PASSWORD` | no | creates or promotes a demo organiser at startup |
 | `PORT` | no | `8080` |
 | `DB_POOL_SIZE` | no | `20` |
+| `KEEP_AWAKE` | no | `true` (only has an effect on the production Render service) |
 | `APP_TIMEZONE` | no | `Asia/Kolkata` (when an event with no end time counts as over) |
 | `TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD` | no | tests default to `seatbook_test` and the `DB_*` credentials |
 
 ### Run
-Right-click the project, **Run As > Spring Boot App**. The console should show `Successfully applied 11 migrations` (first run only) and `Tomcat started on port 8080`.
+Right-click the project, **Run As > Spring Boot App**. The console should show `Successfully applied 12 migrations` (first run only) and `Tomcat started on port 8080`.
 
 Quick check (new PowerShell window):
 ```powershell
@@ -168,14 +169,14 @@ Every endpoint not marked "anyone" needs `Authorization: Bearer <token>`. Errors
 | GET | `/api/auth/me` | signed in | current user and role |
 | GET | `/api/events?q=&from=&to=&phase=&page=&size=` | signed in | Published events only. `q` matches name or venue; `from`/`to` are ISO instants on the start time; `phase` is `UPCOMING`, `ONGOING` or `COMPLETED` (omitted: all); `page` from 0, `size` up to 50. Returns `{events, page, size, total, phaseCounts, serverTime}`. Every event carries its `phase`, worked out on each request from its real start and end times by database time: upcoming before the start (or with no date yet), ongoing until the end, completed after it. An event with no end time is ongoing until the end of its start day in `APP_TIMEZONE` (default Asia/Kolkata). Only upcoming events can be booked |
 | GET | `/api/events/{id}` | signed in | one event with live `available` |
-| POST | `/api/events` | organiser | 201. Body `{name, capacity, startsAt?, endsAt?, venue?, online?, description?, category?, contactEmail?, contactPhone?, publish?}`; capacity is a whole number 1 to 100000 and is fixed; new events are DRAFT unless `publish` is true |
+| POST | `/api/events` | organiser | 201. Body `{name, capacity, price?, startsAt?, endsAt?, venue?, online?, description?, category?, contactEmail?, contactPhone?, publish?}`; capacity is a whole number 1 to 100000 and is fixed; `price` is whole rupees per seat, collected at the venue (0, the default, is free); new events are DRAFT unless `publish` is true |
 | POST | `/api/events/{id}/publish` | the event's organiser | DRAFT to PUBLISHED; repeat calls are harmless |
 | GET | `/api/organiser/events` | organiser | your own events (drafts included) with `held`, `booked`, `available` |
 | GET | `/api/organiser/events/{id}/attendees?q=` | the event's organiser | confirmed bookings with name, email, seats, reference and check-in time |
 | GET | `/api/organiser/events/{id}/attendees.csv?q=` | the event's organiser | the same list as CSV (formula-safe) |
-| PUT | `/api/events/{id}` | the event's organiser | edits name, start and end, venue, online, description, kind and contact (`contactEmail`, `contactPhone`); capacity cannot change. Returns `{event, notified}`: attendees with a confirmed booking get a notification listing what changed |
+| PUT | `/api/events/{id}` | the event's organiser | edits name, price, start and end, venue, online, description, kind and contact (`contactEmail`, `contactPhone`); capacity cannot change. Returns `{event, notified}`: attendees with a confirmed booking get a notification listing what changed |
 | POST | `/api/events/{id}/booking/close`, `/booking/open` | the event's organiser | closes booking by hand (holds and confirms return 409 `BOOKING_CLOSED` with `reason: ORGANISER`) or reopens it; booking still closes at the start time |
-| POST | `/api/organiser/tickets/{code}/check-in` | the event's organiser | used by Check tickets, which scans the ticket QR with the device camera (decoded in the browser) or takes the typed code: admits a ticket once. `result` is `ADMITTED` (marked used now), `ALREADY_USED` (with `checkedInAt`) or `CANCELLED`. A used booking cannot be cancelled (409 `BOOKING_USED`) |
+| POST | `/api/organiser/tickets/{code}/check-in` | the event's organiser | used by Check tickets, which scans the ticket QR with the device camera (decoded in the browser) or takes the typed code: admits a ticket once. `amountDue` is what to collect in rupees. `result` is `ADMITTED` (marked used now), `ALREADY_USED` (with `checkedInAt`) or `CANCELLED`. A used booking cannot be cancelled (409 `BOOKING_USED`) |
 | GET | `/api/organiser/tickets/{code}` | the event's organiser | looks a ticket's entry code up without admitting it: booking reference, attendee name, seats, status (`CONFIRMED` or `CANCELLED`); 404 for codes from other organisers' events |
 | POST | `/api/events/{id}/holds` | attendee | 201 `{id, quantity, status, createdAt, expiresAt, serverTime}`; 409 `SOLD_OUT` / `NOT_ENOUGH_SEATS`; 409 `ACTIVE_HOLD_EXISTS` while you already hold seats for this event; 400 `INVALID_QUANTITY` above 10 seats; 409 `BOOKING_CLOSED` once the event's start time has passed (events with no date stay open). A hold made less than 2 minutes before the start expires at the start |
 | POST | `/api/holds/{id}/confirm` | attendee, hold owner | header `Idempotency-Key` required. 201 booking; replay returns the same body with `Idempotent-Replayed: true`; 409 `HOLD_EXPIRED` / `HOLD_CANCELLED` / `HOLD_ALREADY_CONFIRMED` / `BOOKING_CLOSED` (after the start; a replay of a confirmation made in time still returns the booking); 422 `IDEMPOTENCY_KEY_REUSED` |
@@ -276,7 +277,7 @@ In STS: right-click the project, **Run As > Maven test** (add `DB_PASSWORD` to t
 | `TicketDownloadIT.*` | The PDF carries the stored booking details, its QR code decodes to the entry code, and only the booking's owner can download it |
 | `MyBookingsDatesIT.*` | My bookings carries each event's start time, or none when the event has no date |
 
-`ExpiryIT` sets the hold TTL to 10 seconds for that test class only (`@TestPropertySource`); the app uses 120 seconds. Nothing in the tests edits timestamps to force expiry. Latest local result (3 Dec 2026): 86 tests, 0 failures, 0 errors. See `PROMPTS.md` for the recorded runs, including failures and their fixes.
+`ExpiryIT` sets the hold TTL to 10 seconds for that test class only (`@TestPropertySource`); the app uses 120 seconds. Nothing in the tests edits timestamps to force expiry. Latest local result (3 Dec 2026): 87 tests, 0 failures, 0 errors. See `PROMPTS.md` for the recorded runs, including failures and their fixes.
 
 ---
 
@@ -338,7 +339,7 @@ Production build: `npm run build` writes `frontend/dist/`. The Dockerfile copies
 
 Live: **https://seatkeeper.orbitqo.in** (custom domain, HTTPS; `https://seatkeeper-nine.vercel.app` also works)
 
-Where it runs: the React app on Vercel; the API on Render's free tier in Oregon (US West), kept awake by the `Keep production awake` workflow; MySQL 8.4 on Aiven's Developer plan in North America (New York), moved there from Singapore on 1 December 2026 to sit near the API (see PROMPTS.md for the load test behind that).
+Where it runs: the React app on Vercel; the API on Render's free tier in Oregon (US West), which pings its own public address every 5 minutes so it does not go to sleep (`KeepAwake`); MySQL 8.4 on Aiven's Developer plan in North America (New York), moved there from Singapore on 1 December 2026 to sit near the API (see PROMPTS.md for the load test behind that).
 
 Staging: **https://seatkeeper-staging.onrender.com** (Render free web service built from the repo-root `Dockerfile` on branch `gates/hardening`, UI and API on one origin, database `seatkeeper_staging` in the same Aiven MySQL service with its own users). Releases are verified on staging before `main` is updated.
 
@@ -350,7 +351,7 @@ Staging: **https://seatkeeper-staging.onrender.com** (Render free web service bu
 
 Backend environment variables on Render: `DB_URL` (`jdbc:mysql://<host>:<port>/defaultdb?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`), `DB_USERNAME`/`DB_PASSWORD` (runtime user `sk_prod_app`: SELECT, INSERT, UPDATE, DELETE on `defaultdb` only), `FLYWAY_DB_USERNAME`/`FLYWAY_DB_PASSWORD` (migration user `sk_prod_migrator`: adds CREATE, DROP, REFERENCES, INDEX, ALTER), `DB_POOL_SIZE=15` (the Aiven server allows 46 connections in total, shared with staging), the email settings (`EMAIL_VERIFICATION_ENABLED`, `OTP_HMAC_KEY`, `MAIL_MODE`, `MAIL_FROM`, `SMTP_*`), `ORGANISER_EMAIL`, `ORGANISER_PASSWORD`, `JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k`.
 
-To deploy your own copy: create the MySQL database, create the Render service from `backend/` with those variables, then point `destination` in `frontend/vercel.json` at your Render URL and import `frontend/` into Vercel. The free Render plan sleeps after about 15 idle minutes; a 10-minute uptime ping on `/api/health` keeps it awake.
+To deploy your own copy: create the MySQL database, create the Render service from `backend/` with those variables, then point `destination` in `frontend/vercel.json` at your Render URL and import `frontend/` into Vercel. The free Render plan sleeps after about 15 idle minutes. The service built from `main` keeps itself awake; if it is ever starting up, the site waits for it and says so.
 
 
 ### Database migrations
@@ -370,6 +371,7 @@ Flyway runs on every backend start. On the first start against an empty database
 | V9 | optional `events.category` (WORKSHOP, CODING, CONCERT, TALK, FILM or NULL); it only picks the poster artwork | yes; nullable, the previous release ignores it |
 | V10 | optional `events.ends_at`, and `bookings.ticket_code` (unique, written on a ticket's first download) | yes; both nullable, the previous release ignores them |
 | V11 | `bookings.checked_in_at`; `events.booking_closed_at`, `contact_email`, `contact_phone`, `updated_at`; new `notifications` table | yes; new columns are nullable and the previous release ignores the new table |
+| V12 | `events.price` (rupees per seat, paid at the venue), with example prices for events that already exist | yes; defaults to 0 (free) |
 
 Confirm what ran, in MySQL Workbench or any client:
 ```sql

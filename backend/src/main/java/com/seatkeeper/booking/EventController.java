@@ -52,7 +52,7 @@ public class EventController {
      * One statement per list: UTC_TIMESTAMP(6) is evaluated once per statement in MySQL, so every
      * row, its availability and server_time share one cutoff. Availability is computed by MySQL (G5).
      */
-    private static final String SELECT_TEMPLATE = "SELECT e.id, e.name, e.capacity, e.status, e.created_by, e.created_at,"
+    private static final String SELECT_TEMPLATE = "SELECT e.id, e.name, e.capacity, e.price, e.status, e.created_by, e.created_at,"
             + " e.starts_at, e.ends_at, e.venue, e.is_online, e.description, e.category,"
             + " e.booking_closed_at, e.contact_email, e.contact_phone, e.updated_at, __PHASE__ AS phase, "
             + HELD + " AS held, " + BOOKED + " AS booked, e.capacity - " + HELD + " - " + BOOKED + " AS available,"
@@ -80,7 +80,7 @@ public class EventController {
     public record EventView(long id, String name, int capacity, long available, String status, Instant createdAt,
                             Instant startsAt, String venue, boolean online, String description,
                             String category, Instant endsAt, Instant bookingClosedAt, String contactEmail,
-                            String contactPhone, Instant updatedAt, String phase) {
+                            String contactPhone, Instant updatedAt, String phase, int price) {
     }
 
     public record OrganiserEventView(EventView event, long held, long booked) {
@@ -88,18 +88,32 @@ public class EventController {
 
     public record CreateEventRequest(String name, Integer capacity, String startsAt, String venue,
                                      Boolean online, String description, Boolean publish,
-                                     String category, String endsAt, String contactEmail, String contactPhone) {
+                                     String category, String endsAt, String contactEmail, String contactPhone,
+                                     Integer price) {
     }
 
-    /** The organiser's edit: every editable field, as the form shows it. Capacity is not editable. */
+    /**
+     * The organiser's edit: every editable field, as the form shows it. Capacity is not editable.
+     * A missing price leaves the current one.
+     */
     public record UpdateEventRequest(String name, String startsAt, String endsAt, String venue, Boolean online,
                                      String description, String category, String contactEmail,
-                                     String contactPhone) {
+                                     String contactPhone, Integer price) {
     }
 
     /** Validated, normalised event details shared by create and edit. */
     private record Fields(String name, LocalDateTime startsAt, LocalDateTime endsAt, String venue, boolean online,
                           String description, String category, String contactEmail, String contactPhone) {
+    }
+
+    /** Whole rupees per seat, paid at the venue. 0 is a free event. */
+    public static final int MAX_PRICE = 100_000;
+
+    private static void checkPrice(Integer price) {
+        if (price != null && (price < 0 || price > MAX_PRICE)) {
+            throw ApiException.badRequest("INVALID_PRICE",
+                    "Price must be a whole number of rupees from 0 (free) to " + MAX_PRICE + ".");
+        }
     }
 
     private record Row(EventView event, long createdBy, long held, long booked, Instant serverTime) {
@@ -115,7 +129,8 @@ public class EventController {
                     Times.utc(rs.getObject("ends_at", LocalDateTime.class)),
                     Times.utc(rs.getObject("booking_closed_at", LocalDateTime.class)),
                     rs.getString("contact_email"), rs.getString("contact_phone"),
-                    Times.utc(rs.getObject("updated_at", LocalDateTime.class)), rs.getString("phase")),
+                    Times.utc(rs.getObject("updated_at", LocalDateTime.class)), rs.getString("phase"),
+                    rs.getInt("price")),
             rs.getLong("created_by"), rs.getLong("held"), rs.getLong("booked"),
             Times.utc(rs.getObject("server_time", LocalDateTime.class)));
 
@@ -231,6 +246,8 @@ public class EventController {
         }
         Fields f = validate(req.name(), req.startsAt(), req.endsAt(), req.venue(), req.online(), req.description(),
                 req.category(), req.contactEmail(), req.contactPhone());
+        checkPrice(req.price());
+        int price = req.price() == null ? 0 : req.price();
         boolean publish = Boolean.TRUE.equals(req.publish());
 
         var keys = new GeneratedKeyHolder();
@@ -238,8 +255,8 @@ public class EventController {
             var ps = con.prepareStatement("""
                     INSERT INTO events (name, capacity, status, published_at, starts_at, venue, is_online,
                                         description, category, created_by, created_at, ends_at,
-                                        contact_email, contact_phone)
-                    VALUES (?, ?, ?, IF(?, UTC_TIMESTAMP(6), NULL), ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), ?, ?, ?)
+                                        contact_email, contact_phone, price)
+                    VALUES (?, ?, ?, IF(?, UTC_TIMESTAMP(6), NULL), ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), ?, ?, ?, ?)
                     """, java.sql.Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, f.name());
             ps.setInt(2, capacity);
@@ -254,6 +271,7 @@ public class EventController {
             ps.setObject(11, f.endsAt());
             ps.setString(12, f.contactEmail());
             ps.setString(13, f.contactPhone());
+            ps.setInt(14, price);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
@@ -280,6 +298,7 @@ public class EventController {
                                       @RequestBody UpdateEventRequest req) {
         Fields f = validate(req.name(), req.startsAt(), req.endsAt(), req.venue(), req.online(), req.description(),
                 req.category(), req.contactEmail(), req.contactPhone());
+        checkPrice(req.price());
         int notified = tx.run(() -> {
             Fields before = jdbc.query("""
                     SELECT name, starts_at, ends_at, venue, is_online, description, category, contact_email, contact_phone
@@ -290,11 +309,13 @@ public class EventController {
                             rs.getString("category"), rs.getString("contact_email"), rs.getString("contact_phone")),
                     id, me.id()).stream().findFirst()
                     .orElseThrow(() -> ApiException.notFound("EVENT_NOT_FOUND", "Event not found."));
+            int oldPrice = jdbc.queryForObject("SELECT price FROM events WHERE id = ?", Integer.class, id);
+            int newPrice = req.price() == null ? oldPrice : req.price();
             jdbc.update("""
-                    UPDATE events SET name = ?, starts_at = ?, ends_at = ?, venue = ?, is_online = ?, description = ?,
+                    UPDATE events SET price = ?, name = ?, starts_at = ?, ends_at = ?, venue = ?, is_online = ?, description = ?,
                                       category = ?, contact_email = ?, contact_phone = ?, updated_at = UTC_TIMESTAMP(6)
                     WHERE id = ?
-                    """, f.name(), f.startsAt(), f.endsAt(), f.venue(), f.online(), f.description(), f.category(),
+                    """, newPrice, f.name(), f.startsAt(), f.endsAt(), f.venue(), f.online(), f.description(), f.category(),
                     f.contactEmail(), f.contactPhone(), id);
             List<EventChangeNotifier.Change> changes = new ArrayList<>();
             EventChangeNotifier.diff(changes, "name", before.name(), f.name());
@@ -302,6 +323,7 @@ public class EventController {
             EventChangeNotifier.diff(changes, "endsAt", iso(before.endsAt()), iso(f.endsAt()));
             EventChangeNotifier.diff(changes, "venue", before.venue(), f.venue());
             EventChangeNotifier.diff(changes, "online", Boolean.toString(before.online()), Boolean.toString(f.online()));
+            EventChangeNotifier.diff(changes, "price", Integer.toString(oldPrice), Integer.toString(newPrice));
             EventChangeNotifier.diff(changes, "description", before.description(), f.description());
             EventChangeNotifier.diff(changes, "contactEmail", before.contactEmail(), f.contactEmail());
             EventChangeNotifier.diff(changes, "contactPhone", before.contactPhone(), f.contactPhone());

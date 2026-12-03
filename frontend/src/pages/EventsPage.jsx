@@ -4,7 +4,7 @@ import * as api from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { syncClock } from '../clock.js';
 import { messageFor } from '../errors.js';
-import { bookingClosed, formatEventDate, PHASES, placeLabel } from '../format.js';
+import { bookingClosed, formatEventDate, PHASES, placeLabel, priceLabel } from '../format.js';
 import { usePageTitle, usePolling } from '../hooks.js';
 import Notice from '../components/Notice.jsx';
 import Poster, { categoryLabel, posterAccent } from '../components/Poster.jsx';
@@ -48,6 +48,7 @@ function EventCard({ event }) {
           <p className="event-card-meta">
             <span>{formatEventDate(event.startsAt)}</span>
             <span>{placeLabel(event)}</span>
+            <span className="event-card-price">{priceLabel(event)}</span>
           </p>
           <div className="event-card-foot">
             <p className={`event-card-seats${soldOut ? ' is-out' : event.available <= 5 ? ' is-low' : ''}`}>

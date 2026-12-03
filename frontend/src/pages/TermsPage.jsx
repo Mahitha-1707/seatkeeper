@@ -15,7 +15,8 @@ export default function TermsPage() {
       <h2>The service</h2>
       <p>
         {SITE.product} lets signed-in users reserve seats at events such as workshops. It is operated by{' '}
-        <Missing value={SITE.ownerName} what="operator name" />. Booking is free; {SITE.product} does not process payments.
+        <Missing value={SITE.ownerName} what="operator name" />. {SITE.product} does not process
+        payments: if an event has a price, you pay the organiser at the venue.
       </p>
 
       <h2>Accounts</h2>

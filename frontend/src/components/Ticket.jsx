@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import * as api from '../api.js';
 import { msUntil } from '../clock.js';
 import { messageFor } from '../errors.js';
-import { bookingRef, formatCountdown, formatEventDate, formatTime, placeLabel, seats } from '../format.js';
+import { amountDue, bookingRef, formatCountdown, formatEventDate, formatTime, placeLabel, seats } from '../format.js';
 import { useTick } from '../hooks.js';
 import Poster, { posterAccent } from './Poster.jsx';
 
@@ -136,7 +136,7 @@ export function HoldTicket({ hold, event, onChanged, onConfirmed, compact = fals
         compact={compact}
         labelledBy={titleId}
         headline={<h3 id={titleId} className="ticket-status ticket-status-held">On hold</h3>}
-        quantityLabel={`${seats(hold.quantity)} held`}
+        quantityLabel={[`${seats(hold.quantity)} held`, amountDue(ev, hold.quantity)].filter(Boolean).join(' · ')}
         stub={(
           <div className={`ticket-timer${urgent ? ' is-urgent' : ''}`}>
             <time dateTime={hold.expiresAt} className="ticket-clock">{formatCountdown(remaining)}</time>
@@ -185,7 +185,7 @@ export function BookedTicket({ booking, event, animate = false, compact = false,
             {cancelled ? 'Booking cancelled' : 'Booking confirmed'}
           </H>
         )}
-        quantityLabel={seats(booking.quantity)}
+        quantityLabel={[seats(booking.quantity), amountDue(event, booking.quantity)].filter(Boolean).join(' · ')}
         stub={(
           <div className="ticket-done">
             {cancelled

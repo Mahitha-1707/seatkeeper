@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import * as api from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { messageFor } from '../errors.js';
-import { bookingClosed, bookingRef, formatDateTime, formatEventDate, PHASES, placeLabel, seats } from '../format.js';
+import { bookingClosed, bookingRef, formatDateTime, formatEventDate, PHASES, placeLabel, priceLabel, rupees, seats } from '../format.js';
 import { serverNow } from '../clock.js';
 
 const startedAlready = (event) => Boolean(event.startsAt) && Date.parse(event.startsAt) <= serverNow();
@@ -13,7 +13,7 @@ import StatusBadge from '../components/StatusBadge.jsx';
 import Poster, { CATEGORIES, categoryLabel } from '../components/Poster.jsx';
 
 const EMPTY = {
-  name: '', capacity: '', startsAt: '', endsAt: '', venue: '', online: false, description: '', category: '',
+  name: '', capacity: '', price: '', startsAt: '', endsAt: '', venue: '', online: false, description: '', category: '',
   contactEmail: '', contactPhone: '', publish: false,
 };
 
@@ -29,6 +29,7 @@ function formFrom(event) {
   return {
     name: event.name || '',
     capacity: String(event.capacity ?? ''),
+    price: String(event.price ?? 0),
     startsAt: toLocalInput(event.startsAt),
     endsAt: toLocalInput(event.endsAt),
     venue: event.venue || '',
@@ -59,6 +60,9 @@ function EventForm({ event, onSaved, onCancel }) {
     if (!editing && (!/^\d+$/.test(form.capacity.trim()) || Number(form.capacity) < 1 || Number(form.capacity) > 100000)) {
       next.capacity = 'Enter a whole number from 1 to 100,000.';
     }
+    if (!/^\d+$/.test(form.price.trim()) || Number(form.price) > 100000) {
+      next.price = 'Enter whole rupees from 0 (free) to 1,00,000.';
+    }
     if (form.contactEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(form.contactEmail.trim())) {
       next.contactEmail = 'Enter a valid email address, or leave it empty.';
     }
@@ -83,6 +87,7 @@ function EventForm({ event, onSaved, onCancel }) {
     setBusy(true);
     const details = {
       name: form.name.trim(),
+      price: Number(form.price),
       // datetime-local is in the organiser's local time; send UTC.
       startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : null,
       endsAt: form.endsAt ? new Date(form.endsAt).toISOString() : null,
@@ -122,7 +127,7 @@ function EventForm({ event, onSaved, onCancel }) {
       <h2 id="create-title">{editing ? `Edit: ${event.name}` : 'Create an event'}</h2>
       <p className="muted small">
         {editing
-          ? 'Attendees with a confirmed booking are notified about changes to the name, time, place, description or contact.'
+          ? 'Attendees with a confirmed booking are notified about changes to the name, time, place, price, description or contact.'
           : 'Fields marked optional can be left empty. Everything else is required.'}
       </p>
       {formError && <Notice kind="error">{formError}</Notice>}
@@ -141,6 +146,13 @@ function EventForm({ event, onSaved, onCancel }) {
             {editing ? 'Capacity cannot be changed after creation, so seats already sold always fit.' : 'Fixed after creation. It cannot be edited later.'}
           </p>
           {errors.capacity && <p id="ev-capacity-error" className="field-error">{errors.capacity}</p>}
+        </div>
+        <div className="field">
+          <label htmlFor="ev-price">Price per seat (₹)</label>
+          <input id="ev-price" type="number" inputMode="numeric" min="0" max="100000" step="1" placeholder="500"
+                 value={form.price} onChange={set('price')} required {...err('price')} />
+          <p id="ev-price-hint" className="hint">You collect it at the venue. Enter 0 for a free event.</p>
+          {errors.price && <p id="ev-price-error" className="field-error">{errors.price}</p>}
         </div>
         <div className="field">
           <label htmlFor="ev-startsAt">Starts <span className="optional">(optional)</span></label>
@@ -227,6 +239,7 @@ function EventForm({ event, onSaved, onCancel }) {
           <p className="event-card-meta">
             <span>{form.startsAt ? formatEventDate(new Date(form.startsAt).toISOString()) : 'Date to be announced'}</span>
             <span>{placeLabel({ venue: form.venue.trim(), online: form.online })}</span>
+            <span className="event-card-price">{priceLabel({ price: Number(form.price) || 0 })}</span>
           </p>
           <p className="event-card-seats">
             {editing
@@ -465,7 +478,7 @@ export default function OrganiserPage() {
                             <div className="history-thumb"><Poster event={event} /></div>
                             <div>
                               <Link to={`/events/${event.id}`}>{event.name}</Link>
-                              <br /><span className="muted small">{formatEventDate(event.startsAt)}, {placeLabel(event)}</span>
+                              <br /><span className="muted small">{formatEventDate(event.startsAt)}, {placeLabel(event)}, {event.price > 0 ? rupees(event.price) : 'free'}</span>
                             </div>
                           </div>
                         </td>

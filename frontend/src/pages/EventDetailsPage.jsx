@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import * as api from '../api.js';
 import { serverNow, syncClock } from '../clock.js';
 import { messageFor } from '../errors.js';
-import { bookingClosed, formatEventDate, formatTime, phaseLabel, placeLabel, seats } from '../format.js';
+import { amountDue, bookingClosed, formatEventDate, formatTime, phaseLabel, placeLabel, priceLabel, seats } from '../format.js';
 import { usePageTitle, usePolling } from '../hooks.js';
 import Notice from '../components/Notice.jsx';
 import Poster, { categoryLabel, posterAccent } from '../components/Poster.jsx';
@@ -242,6 +242,11 @@ export default function EventDetailsPage() {
         ) : (
           <form className="form" onSubmit={onHold}>
             <QuantityPicker value={shown} max={maxQty} onChange={setQuantity} />
+            {event.price > 0 && (
+              <p className="booking-total" role="status">
+                <span>Pay</span> <strong>{amountDue(event, shown)}</strong>
+              </p>
+            )}
             <button type="submit" className="btn btn-primary btn-block" disabled={busy} aria-busy={busy || undefined}>
               {busy ? 'Holding seats...' : `Hold ${seats(shown)}`}
             </button>
@@ -272,6 +277,7 @@ export default function EventDetailsPage() {
           <dl className="facts">
             <div><dt>When</dt><dd>{formatEventDate(event.startsAt)}{event.startsAt && event.endsAt ? ` to ${formatTime(event.endsAt)}` : ''}</dd></div>
             <div><dt>Where</dt><dd>{placeLabel(event)}</dd></div>
+            <div><dt>Price</dt><dd>{priceLabel(event)}</dd></div>
             <div><dt>Capacity</dt><dd>{seats(event.capacity)}, fixed</dd></div>
           </dl>
         </div>

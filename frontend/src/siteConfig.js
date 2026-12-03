@@ -6,7 +6,7 @@ export const SITE = {
   product: 'SeatKeeper',
   by: 'OrbitQo',
   domain: 'seatkeeper.orbitqo.in',
-  legalUpdated: '30 November 2026',
+  legalUpdated: '3 December 2026',
 
   ownerName: 'K. Mahitha Mohan', // an individual; no company
   supportEmail: 'support@orbitqo.in', // must be a working mailbox
