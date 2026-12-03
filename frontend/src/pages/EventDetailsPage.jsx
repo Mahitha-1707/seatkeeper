@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import * as api from '../api.js';
 import { serverNow, syncClock } from '../clock.js';
 import { messageFor } from '../errors.js';
-import { bookingClosed, formatEventDate, formatTime, placeLabel, seats } from '../format.js';
+import { bookingClosed, formatEventDate, formatTime, phaseLabel, placeLabel, seats } from '../format.js';
 import { usePageTitle, usePolling } from '../hooks.js';
 import Notice from '../components/Notice.jsx';
 import Poster, { categoryLabel, posterAccent } from '../components/Poster.jsx';
@@ -212,15 +212,20 @@ export default function EventDetailsPage() {
       </>
     );
   } else if (closed) {
+    const ended = event.phase === 'COMPLETED';
     panel = (
       <>
-        <h2 id="book-title">Booking closed</h2>
+        <h2 id="book-title">{ended ? 'Event ended' : 'Booking closed'}</h2>
         <p className="muted">
-          {event.bookingClosedAt
-            ? 'The organiser has closed booking for this event.'
-            : `Booking closed when this event started (${formatEventDate(event.startsAt)}).`}
+          {ended
+            ? `This event has finished${event.endsAt ? ` (ended ${formatEventDate(event.endsAt)})` : ''}. Booking is closed.`
+            : event.phase === 'ONGOING'
+              ? `This event is happening now${event.endsAt ? ` until ${formatEventDate(event.endsAt)}` : ''}. Booking closed when it started.`
+              : event.bookingClosedAt
+                ? 'The organiser has closed booking for this event.'
+                : `Booking closed when this event started (${formatEventDate(event.startsAt)}).`}
         </p>
-        <button type="button" className="btn btn-primary btn-block" disabled>Booking closed</button>
+        <button type="button" className="btn btn-primary btn-block" disabled>{ended ? 'Event ended' : 'Booking closed'}</button>
         <p className="hint">Tickets you already booked stay valid. Find them in <Link to="/bookings">My bookings</Link>.</p>
       </>
     );
@@ -257,7 +262,12 @@ export default function EventDetailsPage() {
       <div className="event-layout">
         <div className="event-main">
           <div className="event-hero"><Poster event={event} /></div>
-          {category && <p className="eyebrow">{category}</p>}
+          <p className="eyebrow">
+            {category}{category ? ' ' : ''}
+            {event.phase && event.phase !== 'UPCOMING' && (
+              <span className={`phase-badge is-${event.phase.toLowerCase()}`}>{phaseLabel(event.phase)}</span>
+            )}
+          </p>
           <h1 id="event-title" className="event-title">{event.name}</h1>
           <dl className="facts">
             <div><dt>When</dt><dd>{formatEventDate(event.startsAt)}{event.startsAt && event.endsAt ? ` to ${formatTime(event.endsAt)}` : ''}</dd></div>

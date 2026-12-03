@@ -52,9 +52,9 @@ public class EventController {
      * One statement per list: UTC_TIMESTAMP(6) is evaluated once per statement in MySQL, so every
      * row, its availability and server_time share one cutoff. Availability is computed by MySQL (G5).
      */
-    private static final String SELECT = "SELECT e.id, e.name, e.capacity, e.status, e.created_by, e.created_at,"
+    private static final String SELECT_TEMPLATE = "SELECT e.id, e.name, e.capacity, e.status, e.created_by, e.created_at,"
             + " e.starts_at, e.ends_at, e.venue, e.is_online, e.description, e.category,"
-            + " e.booking_closed_at, e.contact_email, e.contact_phone, e.updated_at, "
+            + " e.booking_closed_at, e.contact_email, e.contact_phone, e.updated_at, __PHASE__ AS phase, "
             + HELD + " AS held, " + BOOKED + " AS booked, e.capacity - " + HELD + " - " + BOOKED + " AS available,"
             + " UTC_TIMESTAMP(6) AS server_time FROM events e";
 
@@ -64,17 +64,23 @@ public class EventController {
     private final JdbcTemplate jdbc;
     private final InventoryTransactions tx;
     private final EventChangeNotifier notifier;
+    private final EventPhase phases;
+    /** SELECT_TEMPLATE with the phase expression filled in (it depends on the configured time zone). */
+    private final String select;
 
-    public EventController(JdbcTemplate jdbc, InventoryTransactions tx, EventChangeNotifier notifier) {
+    public EventController(JdbcTemplate jdbc, InventoryTransactions tx, EventChangeNotifier notifier,
+                           EventPhase phases) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.notifier = notifier;
+        this.phases = phases;
+        this.select = SELECT_TEMPLATE.replace("__PHASE__", phases.sql("e"));
     }
 
     public record EventView(long id, String name, int capacity, long available, String status, Instant createdAt,
                             Instant startsAt, String venue, boolean online, String description,
                             String category, Instant endsAt, Instant bookingClosedAt, String contactEmail,
-                            String contactPhone, Instant updatedAt) {
+                            String contactPhone, Instant updatedAt, String phase) {
     }
 
     public record OrganiserEventView(EventView event, long held, long booked) {
@@ -109,7 +115,7 @@ public class EventController {
                     Times.utc(rs.getObject("ends_at", LocalDateTime.class)),
                     Times.utc(rs.getObject("booking_closed_at", LocalDateTime.class)),
                     rs.getString("contact_email"), rs.getString("contact_phone"),
-                    Times.utc(rs.getObject("updated_at", LocalDateTime.class))),
+                    Times.utc(rs.getObject("updated_at", LocalDateTime.class)), rs.getString("phase")),
             rs.getLong("created_by"), rs.getLong("held"), rs.getLong("booked"),
             Times.utc(rs.getObject("server_time", LocalDateTime.class)));
 
@@ -125,8 +131,13 @@ public class EventController {
     public Map<String, Object> list(@RequestParam(required = false) String q,
                                     @RequestParam(required = false) String from,
                                     @RequestParam(required = false) String to,
+                                    @RequestParam(required = false) String phase,
                                     @RequestParam(defaultValue = "0") int page,
                                     @RequestParam(defaultValue = "" + DEFAULT_PAGE_SIZE) int size) {
+        String wanted = trimToNull(phase);
+        if (wanted != null && !EventPhase.ALL.contains(wanted)) {
+            throw ApiException.badRequest("INVALID_PHASE", "phase must be UPCOMING, ONGOING or COMPLETED.");
+        }
         if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
             throw ApiException.badRequest("INVALID_PAGE", "page must be 0 or more and size 1 to " + MAX_PAGE_SIZE + ".");
         }
@@ -152,16 +163,31 @@ public class EventController {
             where.append(" AND e.starts_at < ?");
             args.add(toTime);
         }
+        // Counts for each phase under the same search and dates, for the tabs (one statement, one clock).
+        Map<String, Long> counts = new LinkedHashMap<>();
+        EventPhase.ALL.forEach(p -> counts.put(p, 0L));
+        jdbc.query("SELECT " + phases.sql("e") + " AS phase, COUNT(*) AS n FROM events e" + where + " GROUP BY phase",
+                rs -> { counts.put(rs.getString("phase"), rs.getLong("n")); }, args.toArray());
+        String order = ORDER;
+        if (wanted != null) {
+            where.append(" AND ").append(phases.sql("e")).append(" = ?");
+            args.add(wanted);
+            if (EventPhase.COMPLETED.equals(wanted)) {
+                // Most recently finished first.
+                order = " ORDER BY " + phases.effectiveEnd("e") + " DESC, e.id DESC";
+            }
+        }
         Long total = jdbc.queryForObject("SELECT COUNT(*) FROM events e" + where, Long.class, args.toArray());
         List<Object> pageArgs = new ArrayList<>(args);
         pageArgs.add(size);
         pageArgs.add((long) page * size);
-        List<Row> rows = jdbc.query(SELECT + where + ORDER + " LIMIT ? OFFSET ?", ROW, pageArgs.toArray());
+        List<Row> rows = jdbc.query(select + where + order + " LIMIT ? OFFSET ?", ROW, pageArgs.toArray());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("events", rows.stream().map(Row::event).toList());
         body.put("page", page);
         body.put("size", size);
         body.put("total", total == null ? 0 : total);
+        body.put("phaseCounts", counts);
         body.put("serverTime", serverTime(rows));
         return body;
     }
@@ -189,7 +215,7 @@ public class EventController {
     /** Organisers only (SecurityConfig). Own events including drafts, with the real breakdown. */
     @GetMapping("/api/organiser/events")
     public Map<String, Object> mine(@AuthenticationPrincipal AuthUser me) {
-        List<Row> rows = jdbc.query(SELECT + " WHERE e.created_by = ?" + ORDER, ROW, me.id());
+        List<Row> rows = jdbc.query(select + " WHERE e.created_by = ?" + ORDER, ROW, me.id());
         return Map.of("events", rows.stream().map(r -> new OrganiserEventView(r.event(), r.held(), r.booked())).toList(),
                 "serverTime", serverTime(rows));
     }
@@ -377,7 +403,7 @@ public class EventController {
 
 
     private Optional<Row> find(long id) {
-        return jdbc.query(SELECT + " WHERE e.id = ?", ROW, id).stream().findFirst();
+        return jdbc.query(select + " WHERE e.id = ?", ROW, id).stream().findFirst();
     }
 
     private Instant serverTime(List<Row> rows) {

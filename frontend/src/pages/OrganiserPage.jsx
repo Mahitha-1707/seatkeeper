@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import * as api from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { messageFor } from '../errors.js';
-import { bookingClosed, bookingRef, formatDateTime, formatEventDate, placeLabel, seats } from '../format.js';
+import { bookingClosed, bookingRef, formatDateTime, formatEventDate, PHASES, placeLabel, seats } from '../format.js';
 import { serverNow } from '../clock.js';
 
 const startedAlready = (event) => Boolean(event.startsAt) && Date.parse(event.startsAt) <= serverNow();
@@ -430,72 +430,90 @@ export default function OrganiserPage() {
         )}
         {rows === null && !loadError && <div aria-busy="true" aria-label="Loading your events" className="skeleton" />}
         {rows && rows.length === 0 && <p className="muted">You have not created any events yet.</p>}
-        {rows && rows.length > 0 && (
-          <div className="table-wrap">
-            <table className="table table-stack">
-              <caption className="visually-hidden">Your events with seat breakdown</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Event</th>
-                  <th scope="col">Status</th>
-                  <th scope="col" className="num">Capacity</th>
-                  <th scope="col" className="num">Booked</th>
-                  <th scope="col" className="num">On hold</th>
-                  <th scope="col" className="num">Available</th>
-                  <th scope="col"><span className="visually-hidden">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(({ event, held, booked }) => (
-                  <tr key={event.id}>
-                    <td data-label="Event">
-                      <div className="org-event">
-                        <div className="history-thumb"><Poster event={event} /></div>
-                        <div>
-                          <Link to={`/events/${event.id}`}>{event.name}</Link>
-                          <br /><span className="muted small">{formatEventDate(event.startsAt)}, {placeLabel(event)}</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td data-label="Status">
-                      <StatusBadge status={event.status} />
-                      {event.status === 'PUBLISHED' && bookingClosed(event) && <><br /><span className="muted small">Booking closed</span></>}
-                    </td>
-                    <td data-label="Capacity" className="num">{event.capacity}</td>
-                    <td data-label="Booked" className="num">{booked}</td>
-                    <td data-label="On hold" className="num">{held}</td>
-                    <td data-label="Available" className="num">{event.available}</td>
-                    <td data-label="Actions">
-                      <div className="actions">
-                        {event.status === 'DRAFT' && (
-                          <button type="button" className="btn btn-primary btn-small" disabled={publishing === event.id}
-                                  onClick={() => publish(event)}>
-                            {publishing === event.id ? 'Publishing...' : 'Publish'}
-                            <span className="visually-hidden"> {event.name}</span>
-                          </button>
-                        )}
-                        <button type="button" className="btn btn-secondary btn-small" onClick={() => setAttendeesFor(event)}>
-                          Attendees<span className="visually-hidden"> for {event.name}</span>
-                        </button>
-                        <button type="button" className="btn btn-secondary btn-small" onClick={() => startEdit(event)}>
-                          Edit<span className="visually-hidden"> {event.name}</span>
-                        </button>
-                        {event.status === 'PUBLISHED' && !startedAlready(event) && (
-                          <button type="button" className="btn btn-secondary btn-small" disabled={toggling === event.id}
-                                  onClick={() => toggleBooking(event, !event.bookingClosedAt)}>
-                            {toggling === event.id ? 'Saving...' : event.bookingClosedAt ? 'Reopen booking' : 'Close booking'}
-                            <span className="visually-hidden"> for {event.name}</span>
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <p className="hint section">Capacity is fixed when an event is created. Booked, on hold and available come straight from the database.</p>
+        {rows && rows.length > 0 && PHASES.map(({ value, label }) => {
+          const list = rows.filter(({ event }) => (event.phase || 'UPCOMING') === value);
+          return (
+            <div key={value} className="phase-group">
+              <h3 className="phase-heading">
+                {label} <span className="phase-count">{list.length}</span>
+              </h3>
+              {list.length === 0 ? (
+                <p className="muted small">
+                  {value === 'UPCOMING' ? 'No upcoming events. Create one below.'
+                    : value === 'ONGOING' ? 'Nothing is happening right now.' : 'No events have ended yet.'}
+                </p>
+              ) : (
+              <div className="table-wrap">
+                <table className="table table-stack">
+                  <caption className="visually-hidden">{label} events with seat breakdown</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Event</th>
+                      <th scope="col">Status</th>
+                      <th scope="col" className="num">Capacity</th>
+                      <th scope="col" className="num">Booked</th>
+                      <th scope="col" className="num">On hold</th>
+                      <th scope="col" className="num">Available</th>
+                      <th scope="col"><span className="visually-hidden">Actions</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.map(({ event, held, booked }) => (
+                      <tr key={event.id}>
+                        <td data-label="Event">
+                          <div className="org-event">
+                            <div className="history-thumb"><Poster event={event} /></div>
+                            <div>
+                              <Link to={`/events/${event.id}`}>{event.name}</Link>
+                              <br /><span className="muted small">{formatEventDate(event.startsAt)}, {placeLabel(event)}</span>
+                            </div>
+                          </div>
+                        </td>
+                        <td data-label="Status">
+                          <StatusBadge status={event.status} />
+                          {event.status === 'PUBLISHED' && bookingClosed(event) && <><br /><span className="muted small">Booking closed</span></>}
+                        </td>
+                        <td data-label="Capacity" className="num">{event.capacity}</td>
+                        <td data-label="Booked" className="num">{booked}</td>
+                        <td data-label="On hold" className="num">{held}</td>
+                        <td data-label="Available" className="num">{event.available}</td>
+                        <td data-label="Actions">
+                          <div className="actions">
+                            {event.status === 'DRAFT' && (
+                              <button type="button" className="btn btn-primary btn-small" disabled={publishing === event.id}
+                                      onClick={() => publish(event)}>
+                                {publishing === event.id ? 'Publishing...' : 'Publish'}
+                                <span className="visually-hidden"> {event.name}</span>
+                              </button>
+                            )}
+                            <button type="button" className="btn btn-secondary btn-small" onClick={() => setAttendeesFor(event)}>
+                              Attendees<span className="visually-hidden"> for {event.name}</span>
+                            </button>
+                            <button type="button" className="btn btn-secondary btn-small" onClick={() => startEdit(event)}>
+                              Edit<span className="visually-hidden"> {event.name}</span>
+                            </button>
+                            {event.status === 'PUBLISHED' && !startedAlready(event) && (
+                              <button type="button" className="btn btn-secondary btn-small" disabled={toggling === event.id}
+                                      onClick={() => toggleBooking(event, !event.bookingClosedAt)}>
+                                {toggling === event.id ? 'Saving...' : event.bookingClosedAt ? 'Reopen booking' : 'Close booking'}
+                                <span className="visually-hidden"> for {event.name}</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              )}
+            </div>
+          );
+        })}
+        <p className="hint section">
+          Events move from Upcoming to Ongoing at their start time and to Completed at their end time, on their own.
+          Booking closes when an event starts. Capacity is fixed when an event is created.
+        </p>
       </div>
 
       {attendeesFor && <AttendeesPanel key={attendeesFor.id} event={attendeesFor} onClose={() => setAttendeesFor(null)} />}

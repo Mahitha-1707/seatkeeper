@@ -39,8 +39,9 @@ public class BookingService {
     private final int holdTtlSeconds;
     private final int maxSeatsPerHold;
     private final int maxActiveHoldsPerEvent;
+    private final EventPhase phases;
 
-    public BookingService(JdbcTemplate jdbc, Inventory inventory, InventoryTransactions tx,
+    public BookingService(JdbcTemplate jdbc, Inventory inventory, InventoryTransactions tx, EventPhase phases,
                           ObjectMapper json, @Value("${app.hold-ttl-seconds:120}") int holdTtlSeconds,
                           @Value("${app.limits.max-seats-per-hold:10}") int maxSeatsPerHold,
                           @Value("${app.limits.max-active-holds-per-user-per-event:1}") int maxActiveHoldsPerEvent) {
@@ -51,6 +52,7 @@ public class BookingService {
         this.maxSeatsPerHold = maxSeatsPerHold;
         this.maxActiveHoldsPerEvent = maxActiveHoldsPerEvent;
         this.tx = tx;
+        this.phases = phases;
     }
 
     // ------------------------------------------------------------------ rows
@@ -406,17 +408,21 @@ public class BookingService {
         // Display details for every event above, keyed by event id, so the interface can draw each
         // ticket with its event's poster, date and place. Same user filter as the lists (G4).
         Map<String, Object> events = new LinkedHashMap<>();
-        jdbc.query("""
-                SELECT e.id, e.category, e.starts_at, e.venue, e.is_online FROM events e
-                WHERE e.id IN (SELECT event_id FROM holds WHERE user_id = ?
-                               UNION SELECT event_id FROM bookings WHERE user_id = ?)
-                """,
+        jdbc.query("SELECT e.id, e.category, e.starts_at, e.ends_at, e.venue, e.is_online, " + phases.sql("e") + " AS phase"
+                + " FROM events e WHERE e.id IN (SELECT event_id FROM holds WHERE user_id = ?"
+                + " UNION SELECT event_id FROM bookings WHERE user_id = ?)",
                 rs -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("category", rs.getString("category"));
                     m.put("startsAt", Times.utc(rs.getObject("starts_at", LocalDateTime.class)));
                     m.put("venue", rs.getString("venue"));
                     m.put("online", rs.getBoolean("is_online"));
+                    Instant endsAt = Times.utc(rs.getObject("ends_at", LocalDateTime.class));
+                    if (endsAt != null) {
+                        m.put("endsAt", endsAt);
+                    }
+                    // UPCOMING, ONGOING or COMPLETED, from the event's real times (see EventPhase).
+                    m.put("phase", rs.getString("phase"));
                     events.put(String.valueOf(rs.getLong("id")), m);
                 },
                 me.id(), me.id());

@@ -163,7 +163,7 @@ All endpoints except signup, login and health need `Authorization: Bearer <token
 | POST | `/api/auth/login` | anyone | 200 `{token, user}` |
 | POST | `/api/auth/logout` | signed in | 204, token revoked |
 | GET | `/api/auth/me` | signed in | current user and role |
-| GET | `/api/events?q=&from=&to=&page=&size=` | signed in | Published events only. `q` matches name or venue; `from`/`to` are ISO instants on the start time; `page` from 0, `size` up to 50. Returns `{events, page, size, total, serverTime}` |
+| GET | `/api/events?q=&from=&to=&phase=&page=&size=` | signed in | Published events only. `q` matches name or venue; `from`/`to` are ISO instants on the start time; `phase` is `UPCOMING`, `ONGOING` or `COMPLETED` (omitted: all); `page` from 0, `size` up to 50. Returns `{events, page, size, total, phaseCounts, serverTime}`. Every event carries its `phase`, worked out on each request from its real start and end times by database time: upcoming before the start (or with no date yet), ongoing until the end, completed after it. An event with no end time is ongoing until the end of its start day in `APP_TIMEZONE` (default Asia/Kolkata). Only upcoming events can be booked |
 | GET | `/api/events/{id}` | signed in | one event with live `available` |
 | POST | `/api/events` | organiser | 201. Body `{name, capacity, startsAt?, venue?, online?, description?, publish?}`; capacity is a whole number 1 to 100000 and is fixed; new events are DRAFT unless `publish` is true |
 | POST | `/api/events/{id}/publish` | the event's organiser | DRAFT to PUBLISHED; repeat calls are harmless |

@@ -1558,6 +1558,92 @@ dialog .actions { justify-content: flex-end; margin-top: var(--space-5); }
   .ticket-clock { font-size: 56px; }
 }
 
+/* ---------------------------------------------------------------- event phases */
+
+.phase-tabs {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-5) 0 var(--space-4);
+  padding: 4px;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+.phase-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  font: inherit;
+  font-weight: 700;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.phase-tab:hover { color: var(--text); background: var(--surface-2); }
+.phase-tab.is-active { color: var(--on-marigold); background: var(--marigold); }
+.phase-count {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--neutral-tint);
+  font-size: 13px;
+  line-height: 22px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.phase-tab.is-active .phase-count { background: rgba(10, 16, 32, 0.15); }
+
+@media (max-width: 520px) {
+  .phase-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; gap: 2px; }
+  .phase-tab { justify-content: center; padding: 0 var(--space-2); gap: 6px; font-size: 15px; }
+  .phase-count { min-width: 20px; padding: 0 5px; font-size: 12px; line-height: 20px; }
+}
+
+.event-card-phase {
+  position: absolute;
+  right: var(--space-3);
+  top: var(--space-3);
+  padding: 3px 9px;
+  border-radius: var(--radius-small);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.event-card-phase.is-ongoing { background: var(--marigold); color: var(--on-marigold); }
+.event-card-phase.is-completed { background: var(--ink); color: var(--muted); }
+
+.phase-badge {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 2px 8px;
+  border-radius: var(--radius-small);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  vertical-align: middle;
+}
+.phase-badge.is-ongoing { background: var(--marigold); color: var(--on-marigold); }
+.phase-badge.is-completed { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line-strong); }
+
+.phase-group + .phase-group { margin-top: var(--space-6); }
+.phase-heading { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
+
+.history-row:has(.history-action) { grid-template-columns: 72px minmax(0, 1fr) auto auto auto; }
+.history-action { justify-self: end; }
+
+@media (max-width: 760px) {
+  .history-row:has(.history-action) { grid-template-columns: 56px minmax(0, 1fr) auto; }
+  .history-action { grid-column: 2 / -1; justify-self: start; }
+}
+
 /* ---------------------------------------------------------------- notifications, contact, edit */
 
 .header-tools { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }

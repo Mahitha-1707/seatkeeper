@@ -8,6 +8,9 @@ const STYLE = {
   AVAILABLE: ['Seats available', 'badge-success'],
   DRAFT: ['Draft', 'badge-neutral'],
   PUBLISHED: ['Published', 'badge-success'],
+  UPCOMING: ['Upcoming', 'badge-success'],
+  ONGOING: ['Ongoing', 'badge-warning'],
+  COMPLETED: ['Event ended', 'badge-neutral'],
 };
 
 export default function StatusBadge({ status, label }) {

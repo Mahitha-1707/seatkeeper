@@ -4,7 +4,7 @@ import * as api from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { syncClock } from '../clock.js';
 import { messageFor } from '../errors.js';
-import { bookingClosed, formatEventDate, placeLabel } from '../format.js';
+import { bookingClosed, formatEventDate, PHASES, placeLabel } from '../format.js';
 import { usePageTitle, usePolling } from '../hooks.js';
 import Notice from '../components/Notice.jsx';
 import Poster, { categoryLabel, posterAccent } from '../components/Poster.jsx';
@@ -21,6 +21,8 @@ function startOfLocalDay(value, addDays = 0) {
 }
 
 function availabilityText(event) {
+  if (event.phase === 'ONGOING') return 'Happening now: booking closed';
+  if (event.phase === 'COMPLETED') return 'Event ended';
   if (bookingClosed(event)) return 'Booking closed';
   if (event.available <= 0) return 'Sold out';
   return `${event.available} ${event.available === 1 ? 'seat' : 'seats'} available`;
@@ -36,6 +38,8 @@ function EventCard({ event }) {
         <div className="event-card-art">
           <Poster event={event} />
           {category && <span className="event-card-tag">{category}</span>}
+          {event.phase === 'ONGOING' && <span className="event-card-phase is-ongoing">Ongoing</span>}
+          {event.phase === 'COMPLETED' && <span className="event-card-phase is-completed">Completed</span>}
         </div>
         <div className="event-card-body">
           <h2 id={titleId} className="event-card-title">
@@ -49,7 +53,8 @@ function EventCard({ event }) {
             <p className={`event-card-seats${soldOut ? ' is-out' : event.available <= 5 ? ' is-low' : ''}`}>
               {availabilityText(event)}
             </p>
-            <span className="btn btn-primary btn-small event-card-cta" aria-hidden="true">View event</span>
+            <span className={`btn ${event.phase === 'UPCOMING' || !event.phase ? 'btn-primary' : 'btn-secondary'} btn-small event-card-cta`}
+                  aria-hidden="true">{event.phase === 'UPCOMING' || !event.phase ? 'View event' : 'View details'}</span>
           </div>
         </div>
       </article>
@@ -91,6 +96,9 @@ export default function EventsPage() {
   const from = params.get('from') || '';
   const to = params.get('to') || '';
   const page = Math.max(0, parseInt(params.get('page') || '0', 10) || 0);
+  // Upcoming, ongoing or completed: from the URL so each tab can be linked and survives a refresh.
+  const phaseParam = (params.get('phase') || 'upcoming').toLowerCase();
+  const phase = (PHASES.find((p) => p.short === phaseParam) || PHASES[0]).value;
 
   const [draft, setDraft] = useState({ q, from, to });
   const [data, setData] = useState(null);
@@ -104,7 +112,7 @@ export default function EventsPage() {
   const refresh = useCallback(async () => {
     try {
       const list = await api.listEvents({
-        q, from: startOfLocalDay(from), to: startOfLocalDay(to, 1), page, size: PAGE_SIZE,
+        q, from: startOfLocalDay(from), to: startOfLocalDay(to, 1), page, size: PAGE_SIZE, phase,
       });
       syncClock(list.serverTime);
       setData(list);
@@ -112,7 +120,7 @@ export default function EventsPage() {
     } catch (err) {
       setError(messageFor(err));
     }
-  }, [q, from, to, page]);
+  }, [q, from, to, page, phase]);
 
   useEffect(() => { refresh(); }, [refresh]);
   usePolling(refresh, POLL_MS);
@@ -125,6 +133,7 @@ export default function EventsPage() {
     }
     setFilterError(null);
     const next = {};
+    if (phase !== 'UPCOMING') next.phase = phaseParam;
     if (draft.q.trim()) next.q = draft.q.trim();
     if (draft.from) next.from = draft.from;
     if (draft.to) next.to = draft.to;
@@ -134,7 +143,16 @@ export default function EventsPage() {
   const clear = () => {
     setFilterError(null);
     setDraft({ q: '', from: '', to: '' });
-    setParams({});
+    setParams(phase !== 'UPCOMING' ? { phase: phaseParam } : {});
+  };
+
+  const choosePhase = (value) => {
+    const next = Object.fromEntries(params.entries());
+    delete next.page;
+    const short = PHASES.find((p) => p.value === value).short;
+    if (value === 'UPCOMING') delete next.phase;
+    else next.phase = short;
+    setParams(next);
   };
 
   const goTo = (p) => {
@@ -151,22 +169,37 @@ export default function EventsPage() {
   const lastPage = Math.max(0, Math.ceil(total / PAGE_SIZE) - 1);
   const events = data ? data.events : [];
   const searchContext = [q && `"${q}"`, from && `from ${from}`, to && `to ${to}`].filter(Boolean).join(' ');
+  const phaseWord = PHASES.find((p) => p.value === phase).short;
+  const counts = data?.phaseCounts;
 
   return (
     <section aria-labelledby="events-title" className="discover">
       <header className="discover-head">
         <div className="discover-copy">
           <h1 id="events-title" className="display">Explore events</h1>
-          <p className="muted">Workshops, concerts, talks, screenings and more. Seat counts refresh every 10 seconds.</p>
+          <p className="muted">
+            Workshops, concerts, talks, screenings and more. Book upcoming events; ongoing and completed ones are listed
+            for reference. Updated every 10 seconds.
+          </p>
         </div>
         {organiser && <Link className="btn btn-secondary" to="/organiser">Create an event</Link>}
         {/* Fragments of the posters listed below, so the header previews the programme. */}
-        {!organiser && events.length >= 3 && (
+        {!organiser && phase === 'UPCOMING' && events.length >= 3 && (
           <div className="discover-prints" aria-hidden="true">
             {events.slice(0, 3).map((e) => <div key={e.id} className="discover-print"><Poster event={e} /></div>)}
           </div>
         )}
       </header>
+
+      <nav className="phase-tabs" aria-label="Events by status">
+        {PHASES.map((p) => (
+          <button key={p.value} type="button" className={`phase-tab${phase === p.value ? ' is-active' : ''}`}
+                  aria-pressed={phase === p.value} onClick={() => choosePhase(p.value)}>
+            {p.label}
+            {counts && <span className="phase-count" aria-label={`, ${counts[p.value] ?? 0} events`}>{counts[p.value] ?? 0}</span>}
+          </button>
+        ))}
+      </nav>
 
       <form className="filters" role="search" aria-label="Find events" onSubmit={apply}>
         <div className="field filter-search">
@@ -208,19 +241,21 @@ export default function EventsPage() {
       {data && (
         <p className="results-count" role="status">
           {total === 0
-            ? (filtered ? `No events match ${searchContext}.` : 'No events published yet.')
-            : `${filtered ? `Results for ${searchContext}: showing` : 'Showing'} ${firstShown} to ${lastShown} of ${total} ${total === 1 ? 'event' : 'events'}.`}
+            ? (filtered ? `No ${phaseWord} events match ${searchContext}.` : `No ${phaseWord} events.`)
+            : `${filtered ? `Results for ${searchContext}: showing` : 'Showing'} ${firstShown} to ${lastShown} of ${total} ${phaseWord} ${total === 1 ? 'event' : 'events'}.`}
         </p>
       )}
 
       {data && total === 0 && (
         <div className="empty">
           <EmptyArt />
-          <h2>{filtered ? 'No matching events' : 'No events yet'}</h2>
+          <h2>{filtered ? 'No matching events' : `No ${phaseWord} events`}</h2>
           <p className="muted">
             {filtered
               ? 'Try another name, venue or date range, or reset the search.'
-              : organiser ? 'Create and publish the first event from your organiser dashboard.' : 'New events appear here when organisers publish them.'}
+              : phase === 'ONGOING' ? 'Nothing is happening right now. Events appear here from their start time until they end.'
+                : phase === 'COMPLETED' ? 'Events appear here once their end time has passed.'
+                  : organiser ? 'Create and publish the next event from your organiser dashboard.' : 'New events appear here when organisers publish them.'}
           </p>
           <div className="actions">
             {filtered && <button type="button" className="btn btn-primary" onClick={clear}>Reset search</button>}

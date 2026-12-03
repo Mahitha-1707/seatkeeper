@@ -11,7 +11,19 @@ export function eventStarted(event) {
  * both; this only drives the display.
  */
 export function bookingClosed(event) {
-  return Boolean(event && event.bookingClosedAt) || eventStarted(event);
+  return Boolean(event && event.bookingClosedAt) || eventStarted(event)
+    || Boolean(event && event.phase && event.phase !== 'UPCOMING');
+}
+
+/** Phases from the server (UPCOMING, ONGOING, COMPLETED), worked out from the event's real times. */
+export const PHASES = [
+  { value: 'UPCOMING', label: 'Upcoming', short: 'upcoming' },
+  { value: 'ONGOING', label: 'Ongoing', short: 'ongoing' },
+  { value: 'COMPLETED', label: 'Completed', short: 'completed' },
+];
+
+export function phaseLabel(phase) {
+  return PHASES.find((p) => p.value === phase)?.label || 'Upcoming';
 }
 
 export function seats(n) {

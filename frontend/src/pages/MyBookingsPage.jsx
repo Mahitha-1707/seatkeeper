@@ -11,13 +11,18 @@ import Poster from '../components/Poster.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { BookedTicket, DownloadTicketButton, HoldTicket } from '../components/Ticket.jsx';
 
-function isUpcoming(booking) {
-  if (booking.status !== 'CONFIRMED') return false;
-  return !booking.startsAt || Date.parse(booking.startsAt) >= serverNow();
+/**
+ * UPCOMING, ONGOING or COMPLETED, from the server (worked out from the event's real times).
+ * Older API versions send no phase; then the start time decides upcoming or past.
+ */
+function phaseFor(booking, details) {
+  const phase = details[String(booking.eventId)]?.phase;
+  if (phase) return phase;
+  return !booking.startsAt || Date.parse(booking.startsAt) >= serverNow() ? 'UPCOMING' : 'COMPLETED';
 }
 
 /** Quiet history row: small poster, event, what happened, when. Status is always written out. */
-function HistoryRow({ event, title, status, detail, quantity }) {
+function HistoryRow({ event, title, status, detail, quantity, action }) {
   return (
     <li className="history-row">
       <div className="history-thumb"><Poster event={event} /></div>
@@ -27,6 +32,7 @@ function HistoryRow({ event, title, status, detail, quantity }) {
       </div>
       <span className="history-qty">{seats(quantity)}</span>
       <StatusBadge status={status} />
+      {action && <div className="history-action">{action}</div>}
     </li>
   );
 }
@@ -90,8 +96,11 @@ export default function MyBookingsPage() {
   const eventFor = (row) => ({ id: row.eventId, name: row.eventName, startsAt: row.startsAt, ...details[String(row.eventId)] });
 
   const active = data ? data.holds.filter((h) => h.status === 'HELD') : [];
-  const upcoming = data ? data.bookings.filter(isUpcoming) : [];
-  const previous = data ? data.bookings.filter((b) => !isUpcoming(b)) : [];
+  const confirmed = data ? data.bookings.filter((b) => b.status === 'CONFIRMED') : [];
+  const upcoming = confirmed.filter((b) => phaseFor(b, details) === 'UPCOMING');
+  const ongoing = confirmed.filter((b) => phaseFor(b, details) === 'ONGOING');
+  const completed = confirmed.filter((b) => phaseFor(b, details) === 'COMPLETED');
+  const previous = data ? data.bookings.filter((b) => b.status !== 'CONFIRMED') : [];
   const pastHolds = data ? data.holds.filter((h) => h.status === 'EXPIRED' || h.status === 'CANCELLED') : [];
   const nothing = data && data.holds.length === 0 && data.bookings.length === 0;
 
@@ -166,10 +175,44 @@ export default function MyBookingsPage() {
             )}
           </div>
 
+          {ongoing.length > 0 && (
+            <div className="section">
+              <h2>Happening now</h2>
+              <p className="muted small">These events have started. Show your ticket&rsquo;s QR code at the entrance.</p>
+              <div className="ticket-grid">
+                {ongoing.map((b) => (
+                  <BookedTicket key={b.id} booking={b} event={eventFor(b)} compact>
+                    <div className="ticket-actions">
+                      <DownloadTicketButton booking={b} eventName={b.eventName} onResult={setNotice} />
+                      {b.checkedInAt && (
+                        <p className="ticket-instruction">Checked in at the entrance on {formatDateTime(b.checkedInAt)}.</p>
+                      )}
+                    </div>
+                  </BookedTicket>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {completed.length > 0 && (
+            <div className="section">
+              <h2>Completed events</h2>
+              <p className="muted small">Events you booked that have ended. Your tickets stay here for your records.</p>
+              <ul className="history">
+                {completed.map((b) => (
+                  <HistoryRow key={`c${b.id}`} event={eventFor(b)} title={b.eventName} quantity={b.quantity} status="COMPLETED"
+                              detail={`${bookingRef(b.id)} · ${formatEventDate(b.startsAt)}${b.checkedInAt ? ' · checked in' : ''}`}
+                              action={<DownloadTicketButton booking={b} eventName={b.eventName} onResult={setNotice}
+                                                            className="btn btn-secondary btn-small" />} />
+                ))}
+              </ul>
+            </div>
+          )}
+
           {(previous.length > 0 || pastHolds.length > 0) && (
             <div className="section">
               <h2>History</h2>
-              <p className="muted small">Past and cancelled bookings, and holds that were not confirmed. Their seats went back on sale.</p>
+              <p className="muted small">Cancelled bookings, and holds that were not confirmed. Their seats went back on sale.</p>
               <ul className="history">
                 {previous.map((b) => (
                   <HistoryRow key={`b${b.id}`} event={eventFor(b)} title={b.eventName} quantity={b.quantity}
