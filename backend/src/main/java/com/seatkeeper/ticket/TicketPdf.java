@@ -1,8 +1,11 @@
 package com.seatkeeper.ticket;
 
+import java.awt.geom.AffineTransform;
+import java.awt.geom.PathIterator;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.text.BreakIterator;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -105,7 +108,7 @@ public final class TicketPdf {
 
     private void info(PDDocument doc, TicketService.TicketData t, Instant issuedAt) {
         PDDocumentInformation info = doc.getDocumentInformation();
-        info.setTitle(clean(regular, "Ticket " + t.bookingRef() + ": " + t.eventName()));
+        info.setTitle("Ticket " + t.bookingRef() + ": " + t.eventName().replaceAll("\\p{Cntrl}", " "));
         info.setAuthor("SeatKeeper by OrbitQo");
         info.setSubject("Admission ticket");
         Calendar created = new GregorianCalendar(TimeZone.getTimeZone("UTC"));
@@ -375,11 +378,67 @@ public final class TicketPdf {
 
     private void text(PDFont font, float size, int[] colour, float x, float y, String value) throws IOException {
         fill(colour);
-        cs.beginText();
-        cs.setFont(font, size);
-        cs.newLineAtOffset(x, y);
-        cs.showText(clean(font, value));
-        cs.endText();
+        float at = x;
+        for (TicketText.Run run : TicketText.runs(font, TicketText.clean(font, value))) {
+            if (run.glyphs() == null) {
+                cs.beginText();
+                cs.setFont(font, size);
+                cs.newLineAtOffset(at, y);
+                cs.showText(run.text());
+                cs.endText();
+            } else {
+                outline(run, size, colour, at, y, font == bold && !run.emoji());
+            }
+            at += (float) (run.width(font) * size);
+        }
+    }
+
+    /** Draws a shaped run as filled outlines; a thin stroke thickens the regular weight for bold text. */
+    private void outline(TicketText.Run run, float size, int[] colour, float x, float y, boolean heavy)
+            throws IOException {
+        float scale = size / TicketText.Run.unitsPerEm();
+        PathIterator path = run.outline().getPathIterator(new AffineTransform(scale, 0, 0, -scale, x, y));
+        if (path.isDone()) {
+            return; // only spaces
+        }
+        float[] c = new float[6];
+        float px = 0;
+        float py = 0;
+        for (; !path.isDone(); path.next()) {
+            switch (path.currentSegment(c)) {
+                case PathIterator.SEG_MOVETO -> {
+                    cs.moveTo(c[0], c[1]);
+                    px = c[0];
+                    py = c[1];
+                }
+                case PathIterator.SEG_LINETO -> {
+                    cs.lineTo(c[0], c[1]);
+                    px = c[0];
+                    py = c[1];
+                }
+                case PathIterator.SEG_QUADTO -> {
+                    // PDF has only cubic curves; this is the same curve with two control points.
+                    cs.curveTo(px + 2f / 3 * (c[0] - px), py + 2f / 3 * (c[1] - py),
+                            c[2] + 2f / 3 * (c[0] - c[2]), c[3] + 2f / 3 * (c[1] - c[3]), c[2], c[3]);
+                    px = c[2];
+                    py = c[3];
+                }
+                case PathIterator.SEG_CUBICTO -> {
+                    cs.curveTo(c[0], c[1], c[2], c[3], c[4], c[5]);
+                    px = c[4];
+                    py = c[5];
+                }
+                default -> cs.closePath();
+            }
+        }
+        if (heavy) {
+            stroke(colour);
+            cs.setLineJoinStyle(1);
+            cs.setLineWidth(size * 0.03f);
+            cs.fillAndStroke();
+        } else {
+            cs.fill();
+        }
     }
 
     private void centred(PDFont font, float size, int[] colour, float cx, float y, String value) throws IOException {
@@ -387,22 +446,30 @@ public final class TicketPdf {
     }
 
     private static float width(PDFont font, float size, String value) throws IOException {
-        return font.getStringWidth(clean(font, value)) / 1000 * size;
+        double ems = 0;
+        for (TicketText.Run run : TicketText.runs(font, TicketText.clean(font, value))) {
+            ems += run.width(font);
+        }
+        return (float) (ems * size);
     }
 
     /** Word-wraps to {@code maxWidth}; after {@code maxLines} the last line ends with an ellipsis. */
     static List<String> wrap(PDFont font, float size, String value, float maxWidth, int maxLines) throws IOException {
         List<String> lines = new ArrayList<>();
-        String rest = clean(font, value == null ? "" : value).trim();
+        String rest = TicketText.clean(font, value).trim();
         while (!rest.isEmpty()) {
             if (lines.size() == maxLines - 1) {
                 lines.add(ellipsize(font, size, rest, maxWidth));
                 return lines;
             }
             int cut = rest.length();
-            while (cut > 1 && width(font, size, rest.substring(0, cut)) > maxWidth) {
+            while (width(font, size, rest.substring(0, cut)) > maxWidth) {
                 int space = rest.lastIndexOf(' ', cut - 1);
-                cut = space > 0 ? space : cut - 1; // a single long word is broken mid-word
+                int shorter = space > 0 ? space : previousCharacter(rest, cut); // a long word is broken mid-word
+                if (shorter <= 0) {
+                    break;
+                }
+                cut = shorter;
             }
             lines.add(rest.substring(0, cut).trim());
             rest = rest.substring(cut).trim();
@@ -419,34 +486,16 @@ public final class TicketPdf {
         }
         String s = value;
         while (!s.isEmpty() && width(font, size, s + "...") > maxWidth) {
-            s = s.substring(0, s.length() - 1);
+            s = s.substring(0, previousCharacter(s, s.length()));
         }
         return s.trim() + "...";
     }
 
-    /**
-     * The built-in PDF fonts cover Western European text (WinAnsi). Any other character, such as an
-     * emoji or a non-Latin script, is replaced by "?" so the ticket always renders.
-     */
-    static String clean(PDFont font, String value) {
-        if (value == null) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder(value.length());
-        value.codePoints().forEach(cp -> {
-            if (Character.isWhitespace(cp) || Character.isISOControl(cp)) {
-                sb.append(' ');
-                return;
-            }
-            String ch = new String(Character.toChars(cp));
-            try {
-                font.encode(ch);
-                sb.append(ch);
-            } catch (IllegalArgumentException | IOException unsupported) {
-                sb.append('?');
-            }
-        });
-        return sb.toString();
+    /** Where the character before {@code end} starts, counting a letter and its vowel signs as one. */
+    private static int previousCharacter(String s, int end) {
+        BreakIterator characters = BreakIterator.getCharacterInstance(Locale.ROOT);
+        characters.setText(s);
+        return Math.max(0, characters.preceding(end));
     }
 
     private void fill(int[] rgb) throws IOException {

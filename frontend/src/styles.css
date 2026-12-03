@@ -1721,10 +1721,17 @@ dialog .actions { justify-content: flex-end; margin-top: var(--space-5); }
 .check-layout {
   display: grid;
   grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
+  grid-template-areas: "scan result" "form result";
+  grid-template-rows: auto 1fr;
   gap: var(--space-5);
   align-items: start;
   margin-top: var(--space-5);
 }
+.scanner { grid-area: scan; display: grid; gap: var(--space-3); }
+.scanner-view { overflow: hidden; border-radius: var(--radius-control); background: #000; }
+.scanner-view video { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.check-form { grid-area: form; }
+.check-output { grid-area: result; scroll-margin: 130px 0 var(--space-4); }
 .check-input { font-size: 22px; letter-spacing: 0.08em; text-transform: uppercase; }
 .check-input::placeholder { letter-spacing: 0.08em; }
 .check-result {
@@ -1781,7 +1788,8 @@ dialog .actions { justify-content: flex-end; margin-top: var(--space-5); }
 .check-tag.is-unknown { color: var(--warning); border-color: var(--warning-line); }
 
 @media (max-width: 760px) {
-  .check-layout { grid-template-columns: minmax(0, 1fr); }
+  /* The result sits right under the scanner on a phone, above the typed-code form. */
+  .check-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "scan" "result" "form"; grid-template-rows: none; }
   .check-verdict { font-size: 34px; }
   .check-facts { grid-template-columns: minmax(0, 1fr); }
   .check-recent li { grid-template-columns: minmax(0, 1fr) auto; }

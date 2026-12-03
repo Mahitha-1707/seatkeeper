@@ -171,7 +171,8 @@ class TicketDownloadIT extends IntegrationTestBase {
         long bookingId = book(user, eventId, 1);
         Pdf pdf = download(user, bookingId, "Europe/London");
         assertThat(pdf.status()).isEqualTo(200);
-        assertThat(text(pdf.body())).contains("Café night").contains("Zoë").contains("...");
+        assertThat(text(pdf.body())).contains("Café night").contains("Zoë").contains("...")
+                .doesNotContain("?"); // the Hindi word and the symbol are drawn, not replaced
     }
 
     @Test

@@ -4,12 +4,16 @@ import * as api from '../api.js';
 import { messageFor } from '../errors.js';
 import { formatDateTime, formatEventDate, formatTime, seats } from '../format.js';
 import { usePageTitle } from '../hooks.js';
+import QrScanner from '../components/QrScanner.jsx';
 
 /**
- * Door check for organisers: type the entry code printed on a ticket (or paste the text a phone's
- * camera reads from its QR code). The server answers only for the organiser's own events, so a
- * code from anyone else's event reads exactly like an unknown code.
+ * Door check for organisers: scan the QR code on a ticket with the camera, or type the entry code
+ * printed under it. The server answers only for the organiser's own events, so a code from anyone
+ * else's event reads exactly like an unknown code.
  */
+
+// On a phone, focusing the field on arrival would open the keyboard over the Scan button.
+const TOUCH = window.matchMedia?.('(pointer: coarse)').matches;
 
 // The printed code is 12 letters and digits, shown as XXXX-XXXX-XXXX; QR text ends with it.
 function looksLikeCode(raw) {
@@ -58,15 +62,9 @@ export default function CheckTicketsPage() {
   const [result, setResult] = useState(null);
   const [recent, setRecent] = useState([]);
   const inputRef = useRef(null);
+  const outputRef = useRef(null);
 
-  const onSubmit = async (e) => {
-    e.preventDefault();
-    const raw = code.trim();
-    if (!looksLikeCode(raw)) {
-      setInputError('Enter the 12-character entry code from the ticket, for example 4865-NNXP-RY6Q.');
-      inputRef.current?.focus();
-      return;
-    }
+  const check = async (raw) => {
     setInputError(null);
     setBusy(true);
     let next;
@@ -87,9 +85,26 @@ export default function CheckTicketsPage() {
     }
     setResult(next);
     setRecent((list) => [next, ...list].slice(0, 10));
+  };
+
+  const onSubmit = async (e) => {
+    e.preventDefault();
+    const raw = code.trim();
+    if (!looksLikeCode(raw)) {
+      setInputError('Enter the 12-character entry code from the ticket, for example 4865-NNXP-RY6Q.');
+      inputRef.current?.focus();
+      return;
+    }
+    await check(raw);
     // Ready for the next person in the queue.
     setCode('');
     inputRef.current?.focus();
+  };
+
+  // No focus on the text field after a scan: on a phone that would open the keyboard over the result.
+  const onScan = async (text) => {
+    await check(text);
+    requestAnimationFrame(() => outputRef.current?.scrollIntoView({ block: 'nearest' }));
   };
 
   return (
@@ -98,25 +113,25 @@ export default function CheckTicketsPage() {
         <div>
           <h1 id="check-title" className="display">Check tickets</h1>
           <p className="muted">
-            Enter the code on an attendee&rsquo;s ticket at the door. A valid ticket is checked in and marked as used, so it
-            cannot get anyone in a second time. Only codes for your own events are recognised.
+            Scan the QR code on an attendee&rsquo;s ticket at the door, or type its entry code. A valid ticket is checked in
+            and marked as used, so it cannot get anyone in a second time. Only tickets for your own events are recognised.
           </p>
         </div>
         <Link className="btn btn-secondary" to="/organiser">My events</Link>
       </header>
 
       <div className="check-layout">
+        <QrScanner onScan={onScan} busy={busy} />
         <form className="card check-form" onSubmit={onSubmit} noValidate>
           <div className="field">
             <label htmlFor="check-code">Entry code</label>
             <input id="check-code" ref={inputRef} className="mono check-input" type="text" inputMode="text"
-                   autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus maxLength={120}
+                   autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus={!TOUCH} maxLength={120}
                    placeholder="XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)}
                    aria-invalid={inputError ? 'true' : undefined}
                    aria-describedby={`check-code-hint${inputError ? ' check-code-error' : ''}`} />
             <p id="check-code-hint" className="hint">
-              Printed under the QR code on the ticket. Dashes and capitals are optional. You can also paste the text your
-              phone&rsquo;s camera reads from the QR code.
+              Printed under the QR code on the ticket. Dashes and capitals are optional.
             </p>
             {inputError && <p id="check-code-error" className="field-error">{inputError}</p>}
           </div>
@@ -125,7 +140,7 @@ export default function CheckTicketsPage() {
           </button>
         </form>
 
-        <div className="check-output" aria-live="polite">
+        <div className="check-output" aria-live="polite" ref={outputRef}>
           {result ? <Verdict result={result} /> : (
             <div className="check-result check-result-idle">
               <p className="check-verdict">Ready</p>
