@@ -295,6 +295,68 @@ export async function cancelBooking(bookingId) {
   return (await request('POST', `/bookings/${bookingId}/cancel`)).data;
 }
 
+/**
+ * Downloads a confirmed booking's ticket as a PDF and saves it through the browser.
+ * The server builds it from the stored booking; the browser's time zone sets the printed times.
+ * Resolves to { filename } once the file has been handed to the browser.
+ */
+export async function downloadTicket(bookingId, { timeoutMs = 30000 } = {}) {
+  let tz = '';
+  try {
+    tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {
+    tz = '';
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const token = getToken();
+  const headers = { Accept: 'application/pdf, application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let res;
+  try {
+    res = await fetch(`/api/bookings/${bookingId}/ticket${tz ? `?tz=${encodeURIComponent(tz)}` : ''}`,
+      { headers, signal: controller.signal });
+  } catch (err) {
+    const timedOut = err && err.name === 'AbortError';
+    throw new ApiError(0, timedOut ? 'TIMEOUT' : 'NETWORK_ERROR',
+      timedOut ? 'The server took too long to respond.' : 'Could not reach the server.');
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    if (res.status === 401 && token) {
+      setToken(null);
+      window.dispatchEvent(new Event('seatkeeper:signed-out'));
+    }
+    throw new ApiError(res.status, (data && data.error) || `HTTP_${res.status}`,
+      (data && data.message) || `Request failed (${res.status}).`, data || {});
+  }
+  const blob = await res.blob();
+  if (!blob.size || !(res.headers.get('Content-Type') || '').includes('application/pdf')) {
+    throw new ApiError(res.status, 'TICKET_UNAVAILABLE', 'The ticket file was empty.');
+  }
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const filename = match ? match[1] : `SeatKeeper-ticket-${bookingId}.pdf`;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // Revoke later: some browsers read the blob after click() returns.
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return { filename };
+}
+
 export async function myBookings() {
   return (await request('GET', '/me/bookings')).data;
 }

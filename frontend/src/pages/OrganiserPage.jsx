@@ -9,7 +9,7 @@ import Notice from '../components/Notice.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import Poster, { CATEGORIES, categoryLabel } from '../components/Poster.jsx';
 
-const EMPTY = { name: '', capacity: '', startsAt: '', venue: '', online: false, description: '', category: '', publish: false };
+const EMPTY = { name: '', capacity: '', startsAt: '', endsAt: '', venue: '', online: false, description: '', category: '', publish: false };
 
 function CreateEventForm({ onCreated }) {
   const [form, setForm] = useState(EMPTY);
@@ -25,6 +25,11 @@ function CreateEventForm({ onCreated }) {
       next.capacity = 'Enter a whole number from 1 to 100,000.';
     }
     if (form.startsAt && Number.isNaN(Date.parse(form.startsAt))) next.startsAt = 'Enter a valid date and time.';
+    if (form.endsAt) {
+      if (Number.isNaN(Date.parse(form.endsAt))) next.endsAt = 'Enter a valid date and time.';
+      else if (!form.startsAt) next.endsAt = 'Set a start time first.';
+      else if (Date.parse(form.endsAt) <= Date.parse(form.startsAt)) next.endsAt = 'The end must be after the start.';
+    }
     if (!form.online && !form.venue.trim() && form.startsAt) next.venue = 'Add a venue, or tick "Online event".';
     setErrors(next);
     return Object.keys(next).length === 0;
@@ -41,6 +46,7 @@ function CreateEventForm({ onCreated }) {
         capacity: Number(form.capacity),
         // datetime-local is in the organiser's local time; send UTC.
         startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : null,
+        endsAt: form.endsAt ? new Date(form.endsAt).toISOString() : null,
         venue: form.venue.trim() || null,
         online: form.online,
         description: form.description.trim() || null,
@@ -87,6 +93,13 @@ function CreateEventForm({ onCreated }) {
           <input id="ev-startsAt" type="datetime-local" value={form.startsAt} onChange={set('startsAt')} {...err('startsAt')} />
           <p id="ev-startsAt-hint" className="hint">Your local time.</p>
           {errors.startsAt && <p id="ev-startsAt-error" className="field-error">{errors.startsAt}</p>}
+        </div>
+        <div className="field">
+          <label htmlFor="ev-endsAt">Ends <span className="optional">(optional)</span></label>
+          <input id="ev-endsAt" type="datetime-local" value={form.endsAt} min={form.startsAt || undefined}
+                 onChange={set('endsAt')} {...err('endsAt')} />
+          <p id="ev-endsAt-hint" className="hint">Printed on each attendee&rsquo;s ticket.</p>
+          {errors.endsAt && <p id="ev-endsAt-error" className="field-error">{errors.endsAt}</p>}
         </div>
       </div>
       <div className="field">

@@ -9,7 +9,7 @@ import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import Notice from '../components/Notice.jsx';
 import Poster from '../components/Poster.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
-import { BookedTicket, HoldTicket } from '../components/Ticket.jsx';
+import { BookedTicket, DownloadTicketButton, HoldTicket } from '../components/Ticket.jsx';
 
 function isUpcoming(booking) {
   if (booking.status !== 'CONFIRMED') return false;
@@ -151,6 +151,7 @@ export default function MyBookingsPage() {
                 {upcoming.map((b) => (
                   <BookedTicket key={b.id} booking={b} event={eventFor(b)} compact animate={b.id === justBooked}>
                     <div className="ticket-actions">
+                      <DownloadTicketButton booking={b} eventName={b.eventName} onResult={setNotice} />
                       <button type="button" className="btn btn-secondary btn-block" onClick={() => setToCancel(b)}>
                         Cancel booking<span className="visually-hidden"> {bookingRef(b.id)}, {b.eventName}</span>
                       </button>

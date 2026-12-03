@@ -51,7 +51,7 @@ public class EventController {
      * row, its availability and server_time share one cutoff. Availability is computed by MySQL (G5).
      */
     private static final String SELECT = "SELECT e.id, e.name, e.capacity, e.status, e.created_by, e.created_at,"
-            + " e.starts_at, e.venue, e.is_online, e.description, e.category, "
+            + " e.starts_at, e.ends_at, e.venue, e.is_online, e.description, e.category, "
             + HELD + " AS held, " + BOOKED + " AS booked, e.capacity - " + HELD + " - " + BOOKED + " AS available,"
             + " UTC_TIMESTAMP(6) AS server_time FROM events e";
 
@@ -66,7 +66,7 @@ public class EventController {
 
     public record EventView(long id, String name, int capacity, long available, String status, Instant createdAt,
                             Instant startsAt, String venue, boolean online, String description,
-                            String category) {
+                            String category, Instant endsAt) {
     }
 
     public record OrganiserEventView(EventView event, long held, long booked) {
@@ -74,7 +74,7 @@ public class EventController {
 
     public record CreateEventRequest(String name, Integer capacity, String startsAt, String venue,
                                      Boolean online, String description, Boolean publish,
-                                     String category) {
+                                     String category, String endsAt) {
     }
 
     private record Row(EventView event, long createdBy, long held, long booked, Instant serverTime) {
@@ -86,7 +86,8 @@ public class EventController {
                     Times.utc(rs.getObject("created_at", LocalDateTime.class)),
                     Times.utc(rs.getObject("starts_at", LocalDateTime.class)),
                     rs.getString("venue"), rs.getBoolean("is_online"), rs.getString("description"),
-                    rs.getString("category")),
+                    rs.getString("category"),
+                    Times.utc(rs.getObject("ends_at", LocalDateTime.class))),
             rs.getLong("created_by"), rs.getLong("held"), rs.getLong("booked"),
             Times.utc(rs.getObject("server_time", LocalDateTime.class)));
 
@@ -192,6 +193,20 @@ public class EventController {
                 throw ApiException.badRequest("INVALID_START", "Start time must be an ISO-8601 UTC timestamp.");
             }
         }
+        LocalDateTime endsAt = null;
+        if (req.endsAt() != null && !req.endsAt().isBlank()) {
+            try {
+                endsAt = LocalDateTime.ofInstant(Instant.parse(req.endsAt().trim()), ZoneOffset.UTC);
+            } catch (DateTimeParseException e) {
+                throw ApiException.badRequest("INVALID_END", "End time must be an ISO-8601 UTC timestamp.");
+            }
+            if (startsAt == null) {
+                throw ApiException.badRequest("INVALID_END", "Set a start time before adding an end time.");
+            }
+            if (!endsAt.isAfter(startsAt)) {
+                throw ApiException.badRequest("INVALID_END", "End time must be after the start time.");
+            }
+        }
         String venue = trimToNull(req.venue());
         if (venue != null && venue.length() > 200) {
             throw ApiException.badRequest("INVALID_VENUE", "Venue must be 200 characters or fewer.");
@@ -208,13 +223,14 @@ public class EventController {
         boolean online = Boolean.TRUE.equals(req.online());
         boolean publish = Boolean.TRUE.equals(req.publish());
         final LocalDateTime start = startsAt;
+        final LocalDateTime end = endsAt;
 
         var keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement("""
                     INSERT INTO events (name, capacity, status, published_at, starts_at, venue, is_online,
-                                        description, category, created_by, created_at)
-                    VALUES (?, ?, ?, IF(?, UTC_TIMESTAMP(6), NULL), ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))
+                                        description, category, created_by, created_at, ends_at)
+                    VALUES (?, ?, ?, IF(?, UTC_TIMESTAMP(6), NULL), ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), ?)
                     """, java.sql.Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, name);
             ps.setInt(2, capacity);
@@ -226,6 +242,7 @@ public class EventController {
             ps.setString(8, description);
             ps.setString(9, category);
             ps.setLong(10, me.id());
+            ps.setObject(11, end);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();

@@ -190,6 +190,33 @@ export function BookedTicket({ booking, event, animate = false, compact = false,
   );
 }
 
+/**
+ * Downloads the booking's PDF ticket (built on the server from the stored booking).
+ * `onResult(notice)` reports success or the reason it failed; notice is { kind, text }.
+ */
+export function DownloadTicketButton({ booking, eventName, onResult, className = 'btn btn-primary btn-block' }) {
+  const [busy, setBusy] = useState(false);
+  const id = booking.bookingId ?? booking.id;
+  const ref = bookingRef(id);
+  const onClick = async () => {
+    setBusy(true);
+    try {
+      const { filename } = await api.downloadTicket(id);
+      onResult?.({ kind: 'success', text: `Ticket ${ref} downloaded as ${filename}. Show its QR code at the entrance.` });
+    } catch (err) {
+      onResult?.({ kind: 'error', text: `Could not download the ticket for ${ref}. ${messageFor(err)}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button type="button" className={className} onClick={onClick} disabled={busy} aria-busy={busy || undefined}>
+      {busy ? 'Preparing ticket...' : 'Download ticket'}
+      {!busy && <span className="visually-hidden"> {ref}{eventName ? `, ${eventName}` : ''} (PDF)</span>}
+    </button>
+  );
+}
+
 /** A small "already booked" line for an event page, linking to My bookings. */
 export function BookedSummary({ bookings }) {
   if (!bookings.length) return null;

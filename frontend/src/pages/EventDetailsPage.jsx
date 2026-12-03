@@ -3,11 +3,11 @@ import { Link, useParams } from 'react-router-dom';
 import * as api from '../api.js';
 import { syncClock } from '../clock.js';
 import { messageFor } from '../errors.js';
-import { formatEventDate, placeLabel, seats } from '../format.js';
+import { formatEventDate, formatTime, placeLabel, seats } from '../format.js';
 import { usePageTitle, usePolling } from '../hooks.js';
 import Notice from '../components/Notice.jsx';
 import Poster, { categoryLabel, posterAccent } from '../components/Poster.jsx';
-import { BookedSummary, BookedTicket, HoldTicket } from '../components/Ticket.jsx';
+import { BookedSummary, BookedTicket, DownloadTicketButton, HoldTicket } from '../components/Ticket.jsx';
 import { useAuth } from '../auth.jsx';
 
 const POLL_MS = 5000;
@@ -190,7 +190,8 @@ export default function EventDetailsPage() {
         <BookedTicket booking={confirmed} event={event} animate>
           <p className="ticket-instruction" role="status">Booking confirmed: {seats(confirmed.quantity)} for {event.name}.</p>
           <div className="ticket-actions">
-            <Link className="btn btn-primary btn-block" to="/bookings">View My bookings</Link>
+            <DownloadTicketButton booking={confirmed} eventName={event.name} onResult={setNotice} />
+            <Link className="btn btn-secondary btn-block" to="/bookings">View My bookings</Link>
             <button type="button" className="btn btn-secondary btn-block" onClick={() => setConfirmed(null)}>Book more seats</button>
           </div>
         </BookedTicket>
@@ -235,7 +236,7 @@ export default function EventDetailsPage() {
           {category && <p className="eyebrow">{category}</p>}
           <h1 id="event-title" className="event-title">{event.name}</h1>
           <dl className="facts">
-            <div><dt>When</dt><dd>{formatEventDate(event.startsAt)}</dd></div>
+            <div><dt>When</dt><dd>{formatEventDate(event.startsAt)}{event.startsAt && event.endsAt ? ` to ${formatTime(event.endsAt)}` : ''}</dd></div>
             <div><dt>Where</dt><dd>{placeLabel(event)}</dd></div>
             <div><dt>Capacity</dt><dd>{seats(event.capacity)}, fixed</dd></div>
           </dl>

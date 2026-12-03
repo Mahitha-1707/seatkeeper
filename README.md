@@ -13,7 +13,7 @@ snovasys/
 ├── README.md, PROMPTS.md, Dockerfile, .env.example
 ├── database/   01_create_database_and_user.sql, 02_verify.sql, 03_make_organiser.sql
 ├── backend/    Spring Boot API: pom.xml, mvnw; src/main/java/com/seatkeeper/{auth,booking,email,common}
-│               Flyway migrations V1 to V9 in src/main/resources/db/migration; integration tests in src/test
+│               Flyway migrations V1 to V10 in src/main/resources/db/migration; integration tests in src/test
 └── frontend/   React app: src/{pages,components}, styles.css
 ```
 
@@ -170,11 +170,13 @@ All endpoints except signup, login and health need `Authorization: Bearer <token
 | GET | `/api/organiser/events` | organiser | your own events (drafts included) with `held`, `booked`, `available` |
 | GET | `/api/organiser/events/{id}/attendees?q=` | the event's organiser | confirmed bookings with name, email, seats, reference |
 | GET | `/api/organiser/events/{id}/attendees.csv?q=` | the event's organiser | the same list as CSV (formula-safe) |
+| GET | `/api/organiser/tickets/{code}` | the event's organiser | checks a ticket's entry code at the door: booking reference, attendee name, seats, status (`CONFIRMED` or `CANCELLED`); 404 for codes from other organisers' events |
 | POST | `/api/events/{id}/holds` | attendee | 201 `{id, quantity, status, createdAt, expiresAt, serverTime}`; 409 `SOLD_OUT` / `NOT_ENOUGH_SEATS` |
 | POST | `/api/holds/{id}/confirm` | attendee, hold owner | header `Idempotency-Key` required. 201 booking; replay returns the same body with `Idempotent-Replayed: true`; 409 `HOLD_EXPIRED` / `HOLD_CANCELLED` / `HOLD_ALREADY_CONFIRMED`; 422 `IDEMPOTENCY_KEY_REUSED` |
 | POST | `/api/holds/{id}/cancel` | attendee, hold owner | 200 `{status, seatsReleased, available}`; repeat calls release 0 |
 | POST | `/api/bookings/{id}/cancel` | attendee, booking owner | 200 `{status, seatsReleased, available}`; repeat calls release 0 |
 | GET | `/api/me/bookings` | attendee | your own `{holds, bookings, serverTime}` only |
+| GET | `/api/bookings/{id}/ticket?tz=` | attendee, booking owner | the booking's admission ticket as a one-page PDF (event, attendee, date, start and end time in `tz`, venue, seats, booking date, status, entry code and QR code); 404 for another user's booking, 409 `BOOKING_CANCELLED` once cancelled |
 | GET | `/api/health` | anyone | `{status: "ok"}` |
 
 Another user's hold or booking ID returns 404, the same as an ID that does not exist.
@@ -353,6 +355,7 @@ Flyway runs on every backend start. On the first start against an empty database
 | V7 | `users.email_verified_at`, `email_challenges`, `enrollment_grants`, `email_outbox` | yes, additive; the previous release ignores the new tables |
 | V8 | `PASSWORD_RESET` challenge purpose, `password_reset_grants` | yes; the previous release never writes reset rows |
 | V9 | optional `events.category` (WORKSHOP, CODING, CONCERT, TALK, FILM or NULL); it only picks the poster artwork | yes; nullable, the previous release ignores it |
+| V10 | optional `events.ends_at`, and `bookings.ticket_code` (unique, written on a ticket's first download) | yes; both nullable, the previous release ignores them |
 
 Confirm what ran, in MySQL Workbench or any client:
 ```sql

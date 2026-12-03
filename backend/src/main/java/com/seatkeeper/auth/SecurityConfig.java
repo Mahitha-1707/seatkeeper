@@ -44,7 +44,7 @@ public class SecurityConfig {
                 // Booking is for attendee accounts only; organisers manage events and can browse them.
                 .requestMatchers(HttpMethod.POST, "/api/events/*/holds", "/api/holds/*/confirm", "/api/holds/*/cancel",
                         "/api/bookings/*/cancel").hasRole(AuthUser.ROLE_USER)
-                .requestMatchers(HttpMethod.GET, "/api/me/bookings").hasRole(AuthUser.ROLE_USER)
+                .requestMatchers(HttpMethod.GET, "/api/me/bookings", "/api/bookings/*/ticket").hasRole(AuthUser.ROLE_USER)
                 .requestMatchers("/api/**").authenticated()
                 // Static frontend files and SPA routes.
                 .anyRequest().permitAll())
