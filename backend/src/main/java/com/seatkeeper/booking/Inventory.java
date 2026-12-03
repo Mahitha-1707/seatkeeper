@@ -33,9 +33,16 @@ public class Inventory {
         this.jdbc = jdbc;
     }
 
-    public record LockedEvent(long id, String name, int capacity, String status, long createdBy) {
+    /** {@code startsAt} is null for an event with no date yet; such an event stays open for booking. */
+    public record LockedEvent(long id, String name, int capacity, String status, long createdBy,
+                              LocalDateTime startsAt) {
         public boolean published() {
             return "PUBLISHED".equals(status);
+        }
+
+        /** Booking closes when the event starts, judged by database time ({@code now}). */
+        public boolean bookingClosedAt(LocalDateTime now) {
+            return startsAt != null && !now.isBefore(startsAt);
         }
     }
 
@@ -46,9 +53,10 @@ public class Inventory {
      */
     public Optional<LockedEvent> lockEvent(long eventId) {
         List<LockedEvent> rows = jdbc.query(
-                "SELECT id, name, capacity, status, created_by FROM events WHERE id = ? FOR UPDATE",
+                "SELECT id, name, capacity, status, created_by, starts_at FROM events WHERE id = ? FOR UPDATE",
                 (rs, i) -> new LockedEvent(rs.getLong("id"), rs.getString("name"), rs.getInt("capacity"),
-                        rs.getString("status"), rs.getLong("created_by")),
+                        rs.getString("status"), rs.getLong("created_by"),
+                        rs.getObject("starts_at", LocalDateTime.class)),
                 eventId);
         return rows.stream().findFirst();
     }

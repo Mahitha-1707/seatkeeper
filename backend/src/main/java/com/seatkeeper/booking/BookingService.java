@@ -106,12 +106,21 @@ public class BookingService {
                         Map.of("maxPerHold", maxPerHold));
             }
             LocalDateTime now = inventory.dbNow();
+            if (event.bookingClosedAt(now)) {
+                throw bookingClosed(event);
+            }
             // Fairness limit, checked under the event lock so duplicate clicks cannot both pass.
             if (inventory.activeHoldsFor(eventId, me.id(), now) >= maxActiveHoldsPerEvent) {
                 throw ApiException.conflict("ACTIVE_HOLD_EXISTS",
                         "You already have an active hold for this event. Confirm or cancel it first.");
             }
+            // A hold never outlives the booking window: close to the start it is cut short, so the
+            // countdown the attendee sees ends when booking closes, not after it.
             LocalDateTime expiresAt = now.plusSeconds(holdTtlSeconds);
+            if (event.startsAt() != null && expiresAt.isAfter(event.startsAt())) {
+                expiresAt = event.startsAt();
+            }
+            final LocalDateTime holdExpiresAt = expiresAt;
             // The capacity decision is made by MySQL, not by Java: the row is inserted only if
             // capacity - unexpired held seats - confirmed seats >= quantity, evaluated in the same
             // statement that inserts it. The event row lock above serializes competing inserts.
@@ -132,7 +141,7 @@ public class BookingService {
                 ps.setLong(1, me.id());
                 ps.setInt(2, quantity);
                 ps.setObject(3, now);
-                ps.setObject(4, expiresAt);
+                ps.setObject(4, holdExpiresAt);
                 ps.setLong(5, eventId);
                 ps.setObject(6, now);
                 ps.setInt(7, quantity);
@@ -149,8 +158,14 @@ public class BookingService {
                 throw new ApiException(HttpStatus.CONFLICT, code, message, Map.of("available", available));
             }
             return new HoldView(keys.getKey().longValue(), eventId, event.name(), quantity, "HELD",
-                    Times.utc(now), Times.utc(expiresAt), Times.utc(now));
+                    Times.utc(now), Times.utc(holdExpiresAt), Times.utc(now));
         });
+    }
+
+    private static ApiException bookingClosed(Inventory.LockedEvent event) {
+        return new ApiException(HttpStatus.CONFLICT, "BOOKING_CLOSED",
+                "Booking for this event closed when it started.",
+                Map.of("startsAt", Times.utc(event.startsAt())));
     }
 
     // ------------------------------------------------------------------ confirm
@@ -212,6 +227,10 @@ public class BookingService {
                     throw new ApiException(HttpStatus.CONFLICT, "HOLD_EXPIRED",
                             "This hold expired and its seats were released. Hold seats again to book.",
                             Map.of("expiredAt", Times.utc(hold.expiresAt())));
+                }
+                // Defence in depth: holds made by an older release may run past the start.
+                if (event.bookingClosedAt(now)) {
+                    throw bookingClosed(event);
                 }
             }
         }

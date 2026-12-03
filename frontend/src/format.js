@@ -1,4 +1,10 @@
 // Display helpers. Countdowns use the server clock (see clock.js), never the device clock alone.
+import { serverNow } from './clock.js';
+
+/** Booking closes when the event starts (the server enforces this; this only drives the display). */
+export function bookingClosed(event) {
+  return Boolean(event && event.startsAt) && Date.parse(event.startsAt) <= serverNow();
+}
 
 export function seats(n) {
   return `${n} ${n === 1 ? 'seat' : 'seats'}`;

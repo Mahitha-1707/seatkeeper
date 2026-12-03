@@ -76,7 +76,7 @@ export default function Header() {
               <ul className="nav-list">
                 <li><NavLink to="/events">Events</NavLink></li>
                 {user.role === 'ORGANISER'
-                  ? <li><NavLink to="/organiser">My events</NavLink></li>
+                  ? <><li><NavLink to="/organiser" end>My events</NavLink></li><li><NavLink to="/organiser/check">Check tickets</NavLink></li></>
                   : <li><NavLink to="/bookings">My bookings</NavLink></li>}
               </ul>
             </nav>

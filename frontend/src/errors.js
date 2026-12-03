@@ -39,6 +39,7 @@ const MESSAGES = {
   EVENT_NOT_FOUND: 'This event does not exist or was removed.',
   HOLD_NOT_FOUND: 'This hold was not found.',
   BOOKING_NOT_FOUND: 'This booking was not found.',
+  BOOKING_CLOSED: 'Booking for this event has closed because the event has started.',
   BOOKING_CANCELLED: 'This booking was cancelled, so it has no ticket.',
   TICKET_UNAVAILABLE: 'The ticket could not be created right now. Please try again.',
   INVALID_TIMEZONE: 'Your device time zone was not recognised. Please try again.',

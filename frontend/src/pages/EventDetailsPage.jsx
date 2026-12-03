@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import * as api from '../api.js';
-import { syncClock } from '../clock.js';
+import { serverNow, syncClock } from '../clock.js';
 import { messageFor } from '../errors.js';
-import { formatEventDate, formatTime, placeLabel, seats } from '../format.js';
+import { bookingClosed, formatEventDate, formatTime, placeLabel, seats } from '../format.js';
 import { usePageTitle, usePolling } from '../hooks.js';
 import Notice from '../components/Notice.jsx';
 import Poster, { categoryLabel, posterAccent } from '../components/Poster.jsx';
@@ -133,6 +133,8 @@ export default function EventDetailsPage() {
         const n = err.details.available;
         setQuantity(Math.max(1, n));
         setNotice({ kind: 'warning', text: `Only ${seats(n)} ${n === 1 ? 'is' : 'are'} available now. Choose ${seats(n)} to continue.` });
+      } else if (err.code === 'BOOKING_CLOSED') {
+        setNotice({ kind: 'info', text: 'Booking closed: this event has started.' });
       } else if (err.code === 'SOLD_OUT') {
         setNotice({ kind: 'warning', text: 'Sold out. Other people took the last seats while you were choosing. Seats from expired or cancelled holds come back here, so check again shortly.' });
       } else {
@@ -168,6 +170,9 @@ export default function EventDetailsPage() {
   }
 
   const soldOut = event.available <= 0;
+  const closed = bookingClosed(event);
+  // Holds end when booking closes, so near the start the hold is shorter than 2 minutes.
+  const msToStart = event.startsAt ? Date.parse(event.startsAt) - serverNow() : Infinity;
   const maxQty = Math.max(1, Math.min(event.available, event.capacity, MAX_PER_HOLD));
   const shown = Math.min(quantity, maxQty);
   const hold = holds[0];
@@ -204,6 +209,15 @@ export default function EventDetailsPage() {
         <HoldTicket key={hold.id} hold={hold} event={event} onChanged={onChanged} onConfirmed={onConfirmed} />
       </>
     );
+  } else if (closed) {
+    panel = (
+      <>
+        <h2 id="book-title">Booking closed</h2>
+        <p className="muted">Booking closed when this event started ({formatEventDate(event.startsAt)}).</p>
+        <button type="button" className="btn btn-primary btn-block" disabled>Booking closed</button>
+        <p className="hint">Tickets you already booked stay valid. Find them in <Link to="/bookings">My bookings</Link>.</p>
+      </>
+    );
   } else {
     panel = (
       <>
@@ -220,7 +234,11 @@ export default function EventDetailsPage() {
             <button type="submit" className="btn btn-primary btn-block" disabled={busy} aria-busy={busy || undefined}>
               {busy ? 'Holding seats...' : `Hold ${seats(shown)}`}
             </button>
-            <p className="hint">Seats are held for 2 minutes while you confirm, then released if unconfirmed.</p>
+            <p className="hint">
+              {msToStart < 120000
+                ? `Booking closes when the event starts at ${formatTime(event.startsAt)}, so a hold ends then.`
+                : 'Seats are held for 2 minutes while you confirm, then released if unconfirmed.'}
+            </p>
           </form>
         )}
       </>
@@ -245,7 +263,7 @@ export default function EventDetailsPage() {
         <aside className="booking-panel" aria-labelledby="book-title">
           {notice && (
             <Notice kind={notice.kind} onDismiss={() => setNotice(null)}
-                    action={notice.recover && !soldOut && !hold && (
+                    action={notice.recover && !soldOut && !closed && !hold && (
                       <button type="button" className="btn btn-primary btn-small"
                               onClick={() => { setNotice(null); document.getElementById('qty')?.focus(); }}>
                         Hold seats again

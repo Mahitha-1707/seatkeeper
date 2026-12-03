@@ -4,7 +4,7 @@ import * as api from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { syncClock } from '../clock.js';
 import { messageFor } from '../errors.js';
-import { formatEventDate, placeLabel } from '../format.js';
+import { bookingClosed, formatEventDate, placeLabel } from '../format.js';
 import { usePageTitle, usePolling } from '../hooks.js';
 import Notice from '../components/Notice.jsx';
 import Poster, { categoryLabel, posterAccent } from '../components/Poster.jsx';
@@ -21,12 +21,13 @@ function startOfLocalDay(value, addDays = 0) {
 }
 
 function availabilityText(event) {
+  if (bookingClosed(event)) return 'Booking closed';
   if (event.available <= 0) return 'Sold out';
   return `${event.available} ${event.available === 1 ? 'seat' : 'seats'} available`;
 }
 
 function EventCard({ event }) {
-  const soldOut = event.available <= 0;
+  const soldOut = event.available <= 0 || bookingClosed(event);
   const category = categoryLabel(event.category);
   const titleId = `event-${event.id}-title`;
   return (

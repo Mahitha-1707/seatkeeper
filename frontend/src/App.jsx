@@ -9,6 +9,7 @@ import EventsPage from './pages/EventsPage.jsx';
 import EventDetailsPage from './pages/EventDetailsPage.jsx';
 import MyBookingsPage from './pages/MyBookingsPage.jsx';
 import OrganiserPage from './pages/OrganiserPage.jsx';
+import CheckTicketsPage from './pages/CheckTicketsPage.jsx';
 import PrivacyPage from './pages/PrivacyPage.jsx';
 import TermsPage from './pages/TermsPage.jsx';
 import SupportPage from './pages/SupportPage.jsx';
@@ -56,6 +57,7 @@ export default function App() {
         <Route path="/events/:id" element={<RequireAuth><EventDetailsPage /></RequireAuth>} />
         <Route path="/bookings" element={<RequireAuth role="USER"><MyBookingsPage /></RequireAuth>} />
         <Route path="/organiser" element={<RequireAuth role="ORGANISER"><OrganiserPage /></RequireAuth>} />
+        <Route path="/organiser/check" element={<RequireAuth role="ORGANISER"><CheckTicketsPage /></RequireAuth>} />
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/support" element={<SupportPage />} />

@@ -191,6 +191,12 @@ export async function publishEvent(id) {
   return (await request('POST', `/events/${id}/publish`)).data;
 }
 
+/** Organisers: look up a ticket's entry code (as printed, or the QR text) for one of their events. */
+export async function checkTicket(code) {
+  const tail = code.trim().split(':').pop().replace(/[^0-9a-z]/gi, '');
+  return (await request('GET', `/organiser/tickets/${encodeURIComponent(tail)}`)).data;
+}
+
 export async function organiserEvents() {
   return (await request('GET', '/organiser/events')).data;
 }

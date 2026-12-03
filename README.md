@@ -170,9 +170,9 @@ All endpoints except signup, login and health need `Authorization: Bearer <token
 | GET | `/api/organiser/events` | organiser | your own events (drafts included) with `held`, `booked`, `available` |
 | GET | `/api/organiser/events/{id}/attendees?q=` | the event's organiser | confirmed bookings with name, email, seats, reference |
 | GET | `/api/organiser/events/{id}/attendees.csv?q=` | the event's organiser | the same list as CSV (formula-safe) |
-| GET | `/api/organiser/tickets/{code}` | the event's organiser | checks a ticket's entry code at the door: booking reference, attendee name, seats, status (`CONFIRMED` or `CANCELLED`); 404 for codes from other organisers' events |
-| POST | `/api/events/{id}/holds` | attendee | 201 `{id, quantity, status, createdAt, expiresAt, serverTime}`; 409 `SOLD_OUT` / `NOT_ENOUGH_SEATS` |
-| POST | `/api/holds/{id}/confirm` | attendee, hold owner | header `Idempotency-Key` required. 201 booking; replay returns the same body with `Idempotent-Replayed: true`; 409 `HOLD_EXPIRED` / `HOLD_CANCELLED` / `HOLD_ALREADY_CONFIRMED`; 422 `IDEMPOTENCY_KEY_REUSED` |
+| GET | `/api/organiser/tickets/{code}` | the event's organiser | used by the Check tickets screen (`/organiser/check`); checks a ticket's entry code at the door: booking reference, attendee name, seats, status (`CONFIRMED` or `CANCELLED`); 404 for codes from other organisers' events |
+| POST | `/api/events/{id}/holds` | attendee | 201 `{id, quantity, status, createdAt, expiresAt, serverTime}`; 409 `SOLD_OUT` / `NOT_ENOUGH_SEATS`; 409 `BOOKING_CLOSED` once the event's start time has passed (events with no date stay open). A hold made less than 2 minutes before the start expires at the start |
+| POST | `/api/holds/{id}/confirm` | attendee, hold owner | header `Idempotency-Key` required. 201 booking; replay returns the same body with `Idempotent-Replayed: true`; 409 `HOLD_EXPIRED` / `HOLD_CANCELLED` / `HOLD_ALREADY_CONFIRMED` / `BOOKING_CLOSED` (after the start; a replay of a confirmation made in time still returns the booking); 422 `IDEMPOTENCY_KEY_REUSED` |
 | POST | `/api/holds/{id}/cancel` | attendee, hold owner | 200 `{status, seatsReleased, available}`; repeat calls release 0 |
 | POST | `/api/bookings/{id}/cancel` | attendee, booking owner | 200 `{status, seatsReleased, available}`; repeat calls release 0 |
 | GET | `/api/me/bookings` | attendee | your own `{holds, bookings, serverTime}` only |

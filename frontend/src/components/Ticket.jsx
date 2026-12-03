@@ -70,17 +70,25 @@ export function HoldTicket({ hold, event, onChanged, onConfirmed, compact = fals
     }
   }, [secondsLeft]);
 
+  // Near the start a hold is cut short to end exactly when booking closes.
+  const endsAtStart = Boolean(event?.startsAt) && Date.parse(hold.expiresAt) >= Date.parse(event.startsAt);
+
   useEffect(() => {
     // A confirm already sent near the deadline is left to finish: the server's answer decides.
     if (expired && busy !== 'confirm' && !expiredNotified.current) {
       expiredNotified.current = true;
-      onChanged?.({
-        kind: 'warning',
-        text: `Your hold on ${seats(hold.quantity)} expired at ${formatTime(hold.expiresAt)}, so ${hold.quantity === 1 ? 'it' : 'they'} went back on sale.`,
-        recover: { eventId: hold.eventId },
-      });
+      onChanged?.(endsAtStart
+        ? {
+          kind: 'warning',
+          text: `Booking closed when the event started at ${formatTime(hold.expiresAt)}, so your hold on ${seats(hold.quantity)} was released.`,
+        }
+        : {
+          kind: 'warning',
+          text: `Your hold on ${seats(hold.quantity)} expired at ${formatTime(hold.expiresAt)}, so ${hold.quantity === 1 ? 'it' : 'they'} went back on sale.`,
+          recover: { eventId: hold.eventId },
+        });
     }
-  }, [expired, busy, hold.eventId, hold.expiresAt, hold.quantity, onChanged]);
+  }, [expired, busy, endsAtStart, hold.eventId, hold.expiresAt, hold.quantity, onChanged]);
 
   const onConfirm = async () => {
     setBusy('confirm');
@@ -95,7 +103,7 @@ export function HoldTicket({ hold, event, onChanged, onConfirmed, compact = fals
         setError('We could not tell whether the booking went through. Press Try again: it repeats the same request, so you cannot be booked twice.');
       } else {
         expiredNotified.current = true; // the server's answer replaces the timer's own expiry note
-        onChanged?.({ kind: 'error', text: messageFor(err), recover: err.code === 'HOLD_EXPIRED' ? { eventId: hold.eventId } : undefined });
+        onChanged?.({ kind: 'error', text: messageFor(err), recover: err.code === 'HOLD_EXPIRED' && !endsAtStart ? { eventId: hold.eventId } : undefined });
       }
     } finally {
       setBusy(null);
@@ -136,7 +144,9 @@ export function HoldTicket({ hold, event, onChanged, onConfirmed, compact = fals
           </div>
         )}
       />
-      <p className="ticket-instruction">Confirm before the timer ends.</p>
+      <p className="ticket-instruction">
+        {endsAtStart ? 'Confirm before the timer ends: booking closes when the event starts.' : 'Confirm before the timer ends.'}
+      </p>
       <p className="visually-hidden" aria-live="polite">{announcement}</p>
       <div className="ticket-actions">
         <button type="button" className="btn btn-primary btn-block" onClick={onConfirm} disabled={busy !== null}
