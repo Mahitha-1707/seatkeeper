@@ -39,12 +39,17 @@ public class SecurityConfig {
                         "/api/auth/password-reset/verify", "/api/auth/password-reset/complete").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/config").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/events", "/api/events/*/publish").hasRole(AuthUser.ROLE_ORGANISER)
+                .requestMatchers(HttpMethod.POST, "/api/events", "/api/events/*/publish", "/api/events/*/booking/close",
+                        "/api/events/*/booking/open").hasRole(AuthUser.ROLE_ORGANISER)
+                .requestMatchers(HttpMethod.PUT, "/api/events/*").hasRole(AuthUser.ROLE_ORGANISER)
                 .requestMatchers("/api/organiser/**").hasRole(AuthUser.ROLE_ORGANISER)
                 // Booking is for attendee accounts only; organisers manage events and can browse them.
                 .requestMatchers(HttpMethod.POST, "/api/events/*/holds", "/api/holds/*/confirm", "/api/holds/*/cancel",
                         "/api/bookings/*/cancel").hasRole(AuthUser.ROLE_USER)
-                .requestMatchers(HttpMethod.GET, "/api/me/bookings", "/api/bookings/*/ticket").hasRole(AuthUser.ROLE_USER)
+                .requestMatchers(HttpMethod.GET, "/api/me/bookings", "/api/bookings/*/ticket", "/api/me/notifications")
+                        .hasRole(AuthUser.ROLE_USER)
+                .requestMatchers(HttpMethod.POST, "/api/me/notifications/read", "/api/me/notifications/*/read")
+                        .hasRole(AuthUser.ROLE_USER)
                 .requestMatchers("/api/**").authenticated()
                 // Static frontend files and SPA routes.
                 .anyRequest().permitAll())

@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +20,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -51,7 +53,8 @@ public class EventController {
      * row, its availability and server_time share one cutoff. Availability is computed by MySQL (G5).
      */
     private static final String SELECT = "SELECT e.id, e.name, e.capacity, e.status, e.created_by, e.created_at,"
-            + " e.starts_at, e.ends_at, e.venue, e.is_online, e.description, e.category, "
+            + " e.starts_at, e.ends_at, e.venue, e.is_online, e.description, e.category,"
+            + " e.booking_closed_at, e.contact_email, e.contact_phone, e.updated_at, "
             + HELD + " AS held, " + BOOKED + " AS booked, e.capacity - " + HELD + " - " + BOOKED + " AS available,"
             + " UTC_TIMESTAMP(6) AS server_time FROM events e";
 
@@ -59,14 +62,19 @@ public class EventController {
     private static final String ORDER = " ORDER BY e.starts_at IS NULL, e.starts_at ASC, e.created_at DESC, e.id DESC";
 
     private final JdbcTemplate jdbc;
+    private final InventoryTransactions tx;
+    private final EventChangeNotifier notifier;
 
-    public EventController(JdbcTemplate jdbc) {
+    public EventController(JdbcTemplate jdbc, InventoryTransactions tx, EventChangeNotifier notifier) {
         this.jdbc = jdbc;
+        this.tx = tx;
+        this.notifier = notifier;
     }
 
     public record EventView(long id, String name, int capacity, long available, String status, Instant createdAt,
                             Instant startsAt, String venue, boolean online, String description,
-                            String category, Instant endsAt) {
+                            String category, Instant endsAt, Instant bookingClosedAt, String contactEmail,
+                            String contactPhone, Instant updatedAt) {
     }
 
     public record OrganiserEventView(EventView event, long held, long booked) {
@@ -74,7 +82,18 @@ public class EventController {
 
     public record CreateEventRequest(String name, Integer capacity, String startsAt, String venue,
                                      Boolean online, String description, Boolean publish,
-                                     String category, String endsAt) {
+                                     String category, String endsAt, String contactEmail, String contactPhone) {
+    }
+
+    /** The organiser's edit: every editable field, as the form shows it. Capacity is not editable. */
+    public record UpdateEventRequest(String name, String startsAt, String endsAt, String venue, Boolean online,
+                                     String description, String category, String contactEmail,
+                                     String contactPhone) {
+    }
+
+    /** Validated, normalised event details shared by create and edit. */
+    private record Fields(String name, LocalDateTime startsAt, LocalDateTime endsAt, String venue, boolean online,
+                          String description, String category, String contactEmail, String contactPhone) {
     }
 
     private record Row(EventView event, long createdBy, long held, long booked, Instant serverTime) {
@@ -87,7 +106,10 @@ public class EventController {
                     Times.utc(rs.getObject("starts_at", LocalDateTime.class)),
                     rs.getString("venue"), rs.getBoolean("is_online"), rs.getString("description"),
                     rs.getString("category"),
-                    Times.utc(rs.getObject("ends_at", LocalDateTime.class))),
+                    Times.utc(rs.getObject("ends_at", LocalDateTime.class)),
+                    Times.utc(rs.getObject("booking_closed_at", LocalDateTime.class)),
+                    rs.getString("contact_email"), rs.getString("contact_phone"),
+                    Times.utc(rs.getObject("updated_at", LocalDateTime.class))),
             rs.getLong("created_by"), rs.getLong("held"), rs.getLong("booked"),
             Times.utc(rs.getObject("server_time", LocalDateTime.class)));
 
@@ -176,73 +198,36 @@ public class EventController {
     @PostMapping("/api/events")
     public ResponseEntity<EventView> create(@AuthenticationPrincipal AuthUser me,
                                             @RequestBody CreateEventRequest req) {
-        String name = req.name() == null ? "" : req.name().trim();
-        if (name.isEmpty() || name.length() > 200) {
-            throw ApiException.badRequest("INVALID_NAME", "Event name must be 1 to 200 characters.");
-        }
         Integer capacity = req.capacity();
         if (capacity == null || capacity < 1 || capacity > MAX_CAPACITY) {
             throw ApiException.badRequest("INVALID_CAPACITY",
                     "Capacity must be a whole number from 1 to " + MAX_CAPACITY + ".");
         }
-        LocalDateTime startsAt = null;
-        if (req.startsAt() != null && !req.startsAt().isBlank()) {
-            try {
-                startsAt = LocalDateTime.ofInstant(Instant.parse(req.startsAt().trim()), ZoneOffset.UTC);
-            } catch (DateTimeParseException e) {
-                throw ApiException.badRequest("INVALID_START", "Start time must be an ISO-8601 UTC timestamp.");
-            }
-        }
-        LocalDateTime endsAt = null;
-        if (req.endsAt() != null && !req.endsAt().isBlank()) {
-            try {
-                endsAt = LocalDateTime.ofInstant(Instant.parse(req.endsAt().trim()), ZoneOffset.UTC);
-            } catch (DateTimeParseException e) {
-                throw ApiException.badRequest("INVALID_END", "End time must be an ISO-8601 UTC timestamp.");
-            }
-            if (startsAt == null) {
-                throw ApiException.badRequest("INVALID_END", "Set a start time before adding an end time.");
-            }
-            if (!endsAt.isAfter(startsAt)) {
-                throw ApiException.badRequest("INVALID_END", "End time must be after the start time.");
-            }
-        }
-        String venue = trimToNull(req.venue());
-        if (venue != null && venue.length() > 200) {
-            throw ApiException.badRequest("INVALID_VENUE", "Venue must be 200 characters or fewer.");
-        }
-        String description = trimToNull(req.description());
-        if (description != null && description.length() > 2000) {
-            throw ApiException.badRequest("INVALID_DESCRIPTION", "Description must be 2000 characters or fewer.");
-        }
-        String category = trimToNull(req.category());
-        if (category != null && !CATEGORIES.contains(category)) {
-            throw ApiException.badRequest("INVALID_CATEGORY",
-                    "Category must be one of " + String.join(", ", CATEGORIES) + ", or left empty.");
-        }
-        boolean online = Boolean.TRUE.equals(req.online());
+        Fields f = validate(req.name(), req.startsAt(), req.endsAt(), req.venue(), req.online(), req.description(),
+                req.category(), req.contactEmail(), req.contactPhone());
         boolean publish = Boolean.TRUE.equals(req.publish());
-        final LocalDateTime start = startsAt;
-        final LocalDateTime end = endsAt;
 
         var keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement("""
                     INSERT INTO events (name, capacity, status, published_at, starts_at, venue, is_online,
-                                        description, category, created_by, created_at, ends_at)
-                    VALUES (?, ?, ?, IF(?, UTC_TIMESTAMP(6), NULL), ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), ?)
+                                        description, category, created_by, created_at, ends_at,
+                                        contact_email, contact_phone)
+                    VALUES (?, ?, ?, IF(?, UTC_TIMESTAMP(6), NULL), ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), ?, ?, ?)
                     """, java.sql.Statement.RETURN_GENERATED_KEYS);
-            ps.setString(1, name);
+            ps.setString(1, f.name());
             ps.setInt(2, capacity);
             ps.setString(3, publish ? "PUBLISHED" : "DRAFT");
             ps.setBoolean(4, publish);
-            ps.setObject(5, start);
-            ps.setString(6, venue);
-            ps.setBoolean(7, online);
-            ps.setString(8, description);
-            ps.setString(9, category);
+            ps.setObject(5, f.startsAt());
+            ps.setString(6, f.venue());
+            ps.setBoolean(7, f.online());
+            ps.setString(8, f.description());
+            ps.setString(9, f.category());
             ps.setLong(10, me.id());
-            ps.setObject(11, end);
+            ps.setObject(11, f.endsAt());
+            ps.setString(12, f.contactEmail());
+            ps.setString(13, f.contactPhone());
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
@@ -258,6 +243,138 @@ public class EventController {
                 + " WHERE id = ? AND status = 'DRAFT'", row.event().id());
         return find(id).orElseThrow().event();
     }
+
+    /**
+     * Organisers only (SecurityConfig), and only the event's creator. Replaces the editable details
+     * (not capacity) and, when something an attendee relies on changed, notifies everyone holding a
+     * confirmed booking. The event row is locked so the edit and its notifications are one change.
+     */
+    @PutMapping("/api/events/{id}")
+    public Map<String, Object> update(@AuthenticationPrincipal AuthUser me, @PathVariable long id,
+                                      @RequestBody UpdateEventRequest req) {
+        Fields f = validate(req.name(), req.startsAt(), req.endsAt(), req.venue(), req.online(), req.description(),
+                req.category(), req.contactEmail(), req.contactPhone());
+        int notified = tx.run(() -> {
+            Fields before = jdbc.query("""
+                    SELECT name, starts_at, ends_at, venue, is_online, description, category, contact_email, contact_phone
+                    FROM events WHERE id = ? AND created_by = ? FOR UPDATE
+                    """, (rs, i) -> new Fields(rs.getString("name"),
+                            rs.getObject("starts_at", LocalDateTime.class), rs.getObject("ends_at", LocalDateTime.class),
+                            rs.getString("venue"), rs.getBoolean("is_online"), rs.getString("description"),
+                            rs.getString("category"), rs.getString("contact_email"), rs.getString("contact_phone")),
+                    id, me.id()).stream().findFirst()
+                    .orElseThrow(() -> ApiException.notFound("EVENT_NOT_FOUND", "Event not found."));
+            jdbc.update("""
+                    UPDATE events SET name = ?, starts_at = ?, ends_at = ?, venue = ?, is_online = ?, description = ?,
+                                      category = ?, contact_email = ?, contact_phone = ?, updated_at = UTC_TIMESTAMP(6)
+                    WHERE id = ?
+                    """, f.name(), f.startsAt(), f.endsAt(), f.venue(), f.online(), f.description(), f.category(),
+                    f.contactEmail(), f.contactPhone(), id);
+            List<EventChangeNotifier.Change> changes = new ArrayList<>();
+            EventChangeNotifier.diff(changes, "name", before.name(), f.name());
+            EventChangeNotifier.diff(changes, "startsAt", iso(before.startsAt()), iso(f.startsAt()));
+            EventChangeNotifier.diff(changes, "endsAt", iso(before.endsAt()), iso(f.endsAt()));
+            EventChangeNotifier.diff(changes, "venue", before.venue(), f.venue());
+            EventChangeNotifier.diff(changes, "online", Boolean.toString(before.online()), Boolean.toString(f.online()));
+            EventChangeNotifier.diff(changes, "description", before.description(), f.description());
+            EventChangeNotifier.diff(changes, "contactEmail", before.contactEmail(), f.contactEmail());
+            EventChangeNotifier.diff(changes, "contactPhone", before.contactPhone(), f.contactPhone());
+            // The category only picks the poster artwork, so changing it is not worth a notification.
+            return notifier.notifyAttendees(id, changes);
+        });
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("event", find(id).orElseThrow().event());
+        body.put("notified", notified);
+        return body;
+    }
+
+    /** Organisers only (SecurityConfig), own events. Stops new holds and confirmations at once. */
+    @PostMapping("/api/events/{id}/booking/close")
+    public EventView closeBooking(@AuthenticationPrincipal AuthUser me, @PathVariable long id) {
+        return setBookingClosed(me, id, true);
+    }
+
+    /** Organisers only (SecurityConfig), own events. Booking still closes at the start time. */
+    @PostMapping("/api/events/{id}/booking/open")
+    public EventView openBooking(@AuthenticationPrincipal AuthUser me, @PathVariable long id) {
+        return setBookingClosed(me, id, false);
+    }
+
+    private EventView setBookingClosed(AuthUser me, long id, boolean closed) {
+        find(id).filter(r -> r.createdBy() == me.id())
+                .orElseThrow(() -> ApiException.notFound("EVENT_NOT_FOUND", "Event not found."));
+        // Taken under the event lock, the same lock every hold and confirm takes, so no hold can
+        // slip in between the organiser closing booking and the change being visible.
+        tx.run(() -> {
+            jdbc.queryForObject("SELECT id FROM events WHERE id = ? FOR UPDATE", Long.class, id);
+            return jdbc.update(closed
+                    ? "UPDATE events SET booking_closed_at = UTC_TIMESTAMP(6) WHERE id = ? AND booking_closed_at IS NULL"
+                    : "UPDATE events SET booking_closed_at = NULL WHERE id = ?", id);
+        });
+        return find(id).orElseThrow().event();
+    }
+
+    private static String iso(LocalDateTime value) {
+        return value == null ? null : Times.utc(value).toString();
+    }
+
+    private static final Pattern EMAIL = Pattern.compile("^[^@\\s]{1,64}@[^@\\s]+\\.[^@\\s]{2,}$");
+    private static final Pattern PHONE = Pattern.compile("^\\+?[0-9 ()-]{6,30}$");
+
+    private static Fields validate(String rawName, String rawStart, String rawEnd, String rawVenue, Boolean rawOnline,
+                                   String rawDescription, String rawCategory, String rawEmail, String rawPhone) {
+        String name = rawName == null ? "" : rawName.trim();
+        if (name.isEmpty() || name.length() > 200) {
+            throw ApiException.badRequest("INVALID_NAME", "Event name must be 1 to 200 characters.");
+        }
+        LocalDateTime startsAt = null;
+        if (rawStart != null && !rawStart.isBlank()) {
+            try {
+                startsAt = LocalDateTime.ofInstant(Instant.parse(rawStart.trim()), ZoneOffset.UTC);
+            } catch (DateTimeParseException e) {
+                throw ApiException.badRequest("INVALID_START", "Start time must be an ISO-8601 UTC timestamp.");
+            }
+        }
+        LocalDateTime endsAt = null;
+        if (rawEnd != null && !rawEnd.isBlank()) {
+            try {
+                endsAt = LocalDateTime.ofInstant(Instant.parse(rawEnd.trim()), ZoneOffset.UTC);
+            } catch (DateTimeParseException e) {
+                throw ApiException.badRequest("INVALID_END", "End time must be an ISO-8601 UTC timestamp.");
+            }
+            if (startsAt == null) {
+                throw ApiException.badRequest("INVALID_END", "Set a start time before adding an end time.");
+            }
+            if (!endsAt.isAfter(startsAt)) {
+                throw ApiException.badRequest("INVALID_END", "End time must be after the start time.");
+            }
+        }
+        String venue = trimToNull(rawVenue);
+        if (venue != null && venue.length() > 200) {
+            throw ApiException.badRequest("INVALID_VENUE", "Venue must be 200 characters or fewer.");
+        }
+        String description = trimToNull(rawDescription);
+        if (description != null && description.length() > 2000) {
+            throw ApiException.badRequest("INVALID_DESCRIPTION", "Description must be 2000 characters or fewer.");
+        }
+        String category = trimToNull(rawCategory);
+        if (category != null && !CATEGORIES.contains(category)) {
+            throw ApiException.badRequest("INVALID_CATEGORY",
+                    "Category must be one of " + String.join(", ", CATEGORIES) + ", or left empty.");
+        }
+        String email = trimToNull(rawEmail);
+        if (email != null && (email.length() > 254 || !EMAIL.matcher(email).matches())) {
+            throw ApiException.badRequest("INVALID_CONTACT_EMAIL", "Enter a valid contact email address.");
+        }
+        String phone = trimToNull(rawPhone);
+        if (phone != null && !PHONE.matcher(phone).matches()) {
+            throw ApiException.badRequest("INVALID_CONTACT_PHONE",
+                    "Enter a contact phone number of 6 to 30 characters: digits, spaces, +, - and brackets.");
+        }
+        return new Fields(name, startsAt, endsAt, venue, Boolean.TRUE.equals(rawOnline), description, category,
+                email, phone);
+    }
+
 
     private Optional<Row> find(long id) {
         return jdbc.query(SELECT + " WHERE e.id = ?", ROW, id).stream().findFirst();

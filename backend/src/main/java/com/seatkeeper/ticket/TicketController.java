@@ -15,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -63,6 +64,12 @@ public class TicketController {
     @GetMapping("/api/organiser/tickets/{code}")
     public TicketService.CheckView check(@AuthenticationPrincipal AuthUser me, @PathVariable String code) {
         return tickets.check(me, code);
+    }
+
+    /** Organisers only (SecurityConfig): admit a ticket at the door, marking it used (once). */
+    @PostMapping("/api/organiser/tickets/{code}/check-in")
+    public TicketService.CheckView checkIn(@AuthenticationPrincipal AuthUser me, @PathVariable String code) {
+        return tickets.checkIn(me, code);
     }
 
     private static ZoneId zone(String tz) {

@@ -33,16 +33,19 @@ public class Inventory {
         this.jdbc = jdbc;
     }
 
-    /** {@code startsAt} is null for an event with no date yet; such an event stays open for booking. */
+    /**
+     * {@code startsAt} is null for an event with no date yet. {@code closedByOrganiser} is when the
+     * organiser closed booking by hand, or null while it is open.
+     */
     public record LockedEvent(long id, String name, int capacity, String status, long createdBy,
-                              LocalDateTime startsAt) {
+                              LocalDateTime startsAt, LocalDateTime closedByOrganiser) {
         public boolean published() {
             return "PUBLISHED".equals(status);
         }
 
-        /** Booking closes when the event starts, judged by database time ({@code now}). */
+        /** Booking closes when the organiser closes it, or when the event starts (database time). */
         public boolean bookingClosedAt(LocalDateTime now) {
-            return startsAt != null && !now.isBefore(startsAt);
+            return closedByOrganiser != null || (startsAt != null && !now.isBefore(startsAt));
         }
     }
 
@@ -53,10 +56,11 @@ public class Inventory {
      */
     public Optional<LockedEvent> lockEvent(long eventId) {
         List<LockedEvent> rows = jdbc.query(
-                "SELECT id, name, capacity, status, created_by, starts_at FROM events WHERE id = ? FOR UPDATE",
+                "SELECT id, name, capacity, status, created_by, starts_at, booking_closed_at FROM events WHERE id = ? FOR UPDATE",
                 (rs, i) -> new LockedEvent(rs.getLong("id"), rs.getString("name"), rs.getInt("capacity"),
                         rs.getString("status"), rs.getLong("created_by"),
-                        rs.getObject("starts_at", LocalDateTime.class)),
+                        rs.getObject("starts_at", LocalDateTime.class),
+                        rs.getObject("booking_closed_at", LocalDateTime.class)),
                 eventId);
         return rows.stream().findFirst();
     }

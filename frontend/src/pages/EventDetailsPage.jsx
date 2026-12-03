@@ -134,7 +134,9 @@ export default function EventDetailsPage() {
         setQuantity(Math.max(1, n));
         setNotice({ kind: 'warning', text: `Only ${seats(n)} ${n === 1 ? 'is' : 'are'} available now. Choose ${seats(n)} to continue.` });
       } else if (err.code === 'BOOKING_CLOSED') {
-        setNotice({ kind: 'info', text: 'Booking closed: this event has started.' });
+        setNotice({ kind: 'info', text: err.details?.reason === 'ORGANISER'
+          ? 'Booking closed: the organiser has closed booking for this event.'
+          : 'Booking closed: this event has started.' });
       } else if (err.code === 'SOLD_OUT') {
         setNotice({ kind: 'warning', text: 'Sold out. Other people took the last seats while you were choosing. Seats from expired or cancelled holds come back here, so check again shortly.' });
       } else {
@@ -213,7 +215,11 @@ export default function EventDetailsPage() {
     panel = (
       <>
         <h2 id="book-title">Booking closed</h2>
-        <p className="muted">Booking closed when this event started ({formatEventDate(event.startsAt)}).</p>
+        <p className="muted">
+          {event.bookingClosedAt
+            ? 'The organiser has closed booking for this event.'
+            : `Booking closed when this event started (${formatEventDate(event.startsAt)}).`}
+        </p>
         <button type="button" className="btn btn-primary btn-block" disabled>Booking closed</button>
         <p className="hint">Tickets you already booked stay valid. Find them in <Link to="/bookings">My bookings</Link>.</p>
       </>
@@ -282,6 +288,20 @@ export default function EventDetailsPage() {
           {event.description
             ? <p className="description">{event.description}</p>
             : <p className="muted">The organiser has not added a description.</p>}
+          {(event.contactEmail || event.contactPhone) && (
+            <div className="event-contact">
+              <h3>Questions about this event?</h3>
+              <p className="muted small">Contact the organiser:</p>
+              <ul className="contact-list">
+                {event.contactEmail && (
+                  <li><span className="contact-kind">Email</span> <a href={`mailto:${event.contactEmail}`}>{event.contactEmail}</a></li>
+                )}
+                {event.contactPhone && (
+                  <li><span className="contact-kind">Phone</span> <a href={`tel:${event.contactPhone.replace(/[^0-9+]/g, '')}`}>{event.contactPhone}</a></li>
+                )}
+              </ul>
+            </div>
+          )}
         </section>
       </div>
     </article>

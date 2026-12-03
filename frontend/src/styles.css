@@ -1558,6 +1558,77 @@ dialog .actions { justify-content: flex-end; margin-top: var(--space-5); }
   .ticket-clock { font-size: 56px; }
 }
 
+/* ---------------------------------------------------------------- notifications, contact, edit */
+
+.header-tools { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
+.bell { position: relative; }
+.bell-button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.bell-button:hover { background: var(--surface-2); }
+.bell-button[aria-expanded="true"] { background: var(--surface-2); border-color: var(--line-strong); }
+.bell-count {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--coral);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.bell-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 30;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  padding: var(--space-4);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-lift);
+}
+.bell-title { font-weight: 700; margin-bottom: var(--space-3); }
+.bell-list { list-style: none; margin: 0; padding: 0; }
+.bell-list > li { padding: var(--space-3) 0 var(--space-3) var(--space-3); border-top: 1px solid var(--line); border-left: 3px solid transparent; }
+.bell-list > li.is-unread { border-left-color: var(--marigold); }
+.bell-event { font-weight: 700; overflow-wrap: anywhere; }
+.bell-changes { margin: var(--space-1) 0; padding-left: var(--space-4); font-size: 14px; }
+.bell-changes li + li { margin-top: 2px; }
+
+/* On phones the bell is not at the screen edge, so the panel spans the screen under the header. */
+@media (max-width: 680px) {
+  .bell-panel { position: fixed; left: 16px; right: 16px; top: 68px; width: auto; }
+}
+
+.fieldset { border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-4); margin: 0; }
+.fieldset legend { padding: 0 var(--space-2); font-weight: 700; }
+.fieldset .field-row { margin-top: var(--space-3); }
+
+.event-contact { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.event-contact h3 { font-size: 18px; }
+.contact-list { list-style: none; margin: var(--space-2) 0 0; padding: 0; }
+.contact-list li { display: flex; gap: var(--space-3); align-items: baseline; padding: var(--space-1) 0; overflow-wrap: anywhere; }
+.contact-kind { min-width: 52px; color: var(--muted); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+
 /* ---------------------------------------------------------------- check tickets (organiser) */
 
 .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace; }

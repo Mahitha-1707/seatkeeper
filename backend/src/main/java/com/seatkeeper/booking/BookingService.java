@@ -60,7 +60,7 @@ public class BookingService {
     }
 
     record BookingRow(long id, long holdId, long eventId, long userId, int quantity, String status,
-                      LocalDateTime createdAt, LocalDateTime cancelledAt) {
+                      LocalDateTime createdAt, LocalDateTime cancelledAt, LocalDateTime checkedInAt) {
     }
 
     record StoredConfirmation(long holdId, String requestHash, int status, String body) {
@@ -163,9 +163,14 @@ public class BookingService {
     }
 
     private static ApiException bookingClosed(Inventory.LockedEvent event) {
+        if (event.closedByOrganiser() != null) {
+            return new ApiException(HttpStatus.CONFLICT, "BOOKING_CLOSED",
+                    "The organiser has closed booking for this event.",
+                    Map.of("reason", "ORGANISER"));
+        }
         return new ApiException(HttpStatus.CONFLICT, "BOOKING_CLOSED",
                 "Booking for this event closed when it started.",
-                Map.of("startsAt", Times.utc(event.startsAt())));
+                Map.of("reason", "STARTED", "startsAt", Times.utc(event.startsAt())));
     }
 
     // ------------------------------------------------------------------ confirm
@@ -332,6 +337,12 @@ public class BookingService {
             BookingRow booking = findBooking(bookingId, true).orElseThrow();
             LocalDateTime now = inventory.dbNow();
 
+            if ("CONFIRMED".equals(booking.status()) && booking.checkedInAt() != null) {
+                // The seats were used at the door; cancelling now would put them back on sale.
+                throw new ApiException(HttpStatus.CONFLICT, "BOOKING_USED",
+                        "This ticket was already used at the entrance, so the booking cannot be cancelled.",
+                        Map.of("checkedInAt", Times.utc(booking.checkedInAt())));
+            }
             int released = 0;
             if ("CONFIRMED".equals(booking.status())) {
                 int changed = jdbc.update(
@@ -363,7 +374,8 @@ public class BookingService {
                         Times.utc(rs.getObject("expires_at", LocalDateTime.class)), Times.utc(now)),
                 now, me.id());
         List<Map<String, Object>> bookings = jdbc.query("""
-                SELECT b.id, b.hold_id, b.event_id, e.name, e.starts_at, b.quantity, b.status, b.created_at, b.cancelled_at
+                SELECT b.id, b.hold_id, b.event_id, e.name, e.starts_at, b.quantity, b.status, b.created_at, b.cancelled_at,
+                       b.checked_in_at
                 FROM bookings b JOIN events e ON e.id = b.event_id
                 WHERE b.user_id = ?
                 ORDER BY b.created_at DESC, b.id DESC
@@ -383,6 +395,10 @@ public class BookingService {
                     Instant cancelledAt = Times.utc(rs.getObject("cancelled_at", LocalDateTime.class));
                     if (cancelledAt != null) {
                         m.put("cancelledAt", cancelledAt);
+                    }
+                    Instant checkedInAt = Times.utc(rs.getObject("checked_in_at", LocalDateTime.class));
+                    if (checkedInAt != null) {
+                        m.put("checkedInAt", checkedInAt);
                     }
                     return m;
                 },
@@ -419,11 +435,12 @@ public class BookingService {
     }
 
     private Optional<BookingRow> findBooking(long id, boolean forUpdate) {
-        String sql = "SELECT id, hold_id, event_id, user_id, quantity, status, created_at, cancelled_at"
+        String sql = "SELECT id, hold_id, event_id, user_id, quantity, status, created_at, cancelled_at, checked_in_at"
                 + " FROM bookings WHERE id = ?" + (forUpdate ? " FOR UPDATE" : "");
         return jdbc.query(sql, (rs, i) -> new BookingRow(rs.getLong("id"), rs.getLong("hold_id"),
                 rs.getLong("event_id"), rs.getLong("user_id"), rs.getInt("quantity"), rs.getString("status"),
-                rs.getObject("created_at", LocalDateTime.class), rs.getObject("cancelled_at", LocalDateTime.class)), id)
+                rs.getObject("created_at", LocalDateTime.class), rs.getObject("cancelled_at", LocalDateTime.class),
+                rs.getObject("checked_in_at", LocalDateTime.class)), id)
                 .stream().findFirst();
     }
 

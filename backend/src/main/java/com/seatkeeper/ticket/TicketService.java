@@ -39,21 +39,26 @@ public class TicketService {
     /** Everything printed on one ticket. Nullable fields are printed as "to be announced". */
     public record TicketData(long bookingId, int quantity, String status, Instant bookedAt, String ticketCode,
                              long eventId, String eventName, Instant startsAt, Instant endsAt, String venue,
-                             boolean online, String attendeeName, String attendeeEmail) {
+                             boolean online, String attendeeName, String attendeeEmail, Instant checkedInAt,
+                             String contactEmail, String contactPhone) {
 
         public String bookingRef() {
             return ref(bookingId);
         }
     }
 
-    /** What an organiser sees when checking a code at the door. */
+    /**
+     * What an organiser sees when checking a code at the door. {@code result} is set by check-in:
+     * ADMITTED (marked used now), ALREADY_USED (used before, at {@code checkedInAt}) or CANCELLED.
+     */
     public record CheckView(String bookingRef, long eventId, String eventName, String attendeeName,
-                            int quantity, String status, Instant startsAt) {
+                            int quantity, String status, Instant startsAt, Instant checkedInAt, String result) {
     }
 
     private static final String SELECT = """
-            SELECT b.id, b.quantity, b.status, b.created_at, b.ticket_code,
+            SELECT b.id, b.quantity, b.status, b.created_at, b.ticket_code, b.checked_in_at,
                    e.id AS event_id, e.name, e.starts_at, e.ends_at, e.venue, e.is_online,
+                   e.contact_email, e.contact_phone,
                    u.display_name, u.email
             FROM bookings b
             JOIN events e ON e.id = b.event_id
@@ -67,7 +72,9 @@ public class TicketService {
             Times.utc(rs.getObject("starts_at", LocalDateTime.class)),
             Times.utc(rs.getObject("ends_at", LocalDateTime.class)),
             rs.getString("venue"), rs.getBoolean("is_online"),
-            rs.getString("display_name"), rs.getString("email"));
+            rs.getString("display_name"), rs.getString("email"),
+            Times.utc(rs.getObject("checked_in_at", LocalDateTime.class)),
+            rs.getString("contact_email"), rs.getString("contact_phone"));
 
     /**
      * The attendee's own confirmed booking, with its entry code (created on first use).
@@ -109,9 +116,34 @@ public class TicketService {
         }
         return jdbc.query(SELECT + " WHERE b.ticket_code = ? AND e.created_by = ?", ROW, code, me.id())
                 .stream().findFirst()
-                .map(t -> new CheckView(t.bookingRef(), t.eventId(), t.eventName(), t.attendeeName(),
-                        t.quantity(), t.status(), t.startsAt()))
+                .map(t -> view(t, null))
                 .orElseThrow(() -> ApiException.notFound("TICKET_NOT_FOUND", "No ticket with this code for your events."));
+    }
+
+    /**
+     * Organisers only (SecurityConfig), own events: admits the ticket, marking it used. A ticket is
+     * admitted once. The conditional UPDATE is atomic, so two door staff checking the same code at
+     * the same moment get one ADMITTED and one ALREADY_USED. A cancelled booking is never admitted.
+     */
+    public CheckView checkIn(AuthUser me, String rawCode) {
+        String code = normalise(rawCode);
+        TicketData before = code == null ? null : jdbc.query(SELECT + " WHERE b.ticket_code = ? AND e.created_by = ?",
+                ROW, code, me.id()).stream().findFirst().orElse(null);
+        if (before == null) {
+            throw ApiException.notFound("TICKET_NOT_FOUND", "No ticket with this code for your events.");
+        }
+        int admitted = jdbc.update("""
+                UPDATE bookings SET checked_in_at = UTC_TIMESTAMP(6)
+                WHERE id = ? AND status = 'CONFIRMED' AND checked_in_at IS NULL
+                """, before.bookingId());
+        TicketData after = jdbc.query(SELECT + " WHERE b.id = ?", ROW, before.bookingId()).get(0);
+        String result = admitted == 1 ? "ADMITTED" : "CONFIRMED".equals(after.status()) ? "ALREADY_USED" : "CANCELLED";
+        return view(after, result);
+    }
+
+    private static CheckView view(TicketData t, String result) {
+        return new CheckView(t.bookingRef(), t.eventId(), t.eventName(), t.attendeeName(), t.quantity(), t.status(),
+                t.startsAt(), t.checkedInAt(), result);
     }
 
     private Optional<TicketData> load(AuthUser me, long bookingId) {

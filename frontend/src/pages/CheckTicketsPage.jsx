@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as api from '../api.js';
 import { messageFor } from '../errors.js';
-import { formatDateTime, formatEventDate, seats } from '../format.js';
+import { formatDateTime, formatEventDate, formatTime, seats } from '../format.js';
 import { usePageTitle } from '../hooks.js';
 
 /**
@@ -28,10 +28,16 @@ function Verdict({ result }) {
     );
   }
   const t = result.ticket;
-  const valid = t.status === 'CONFIRMED';
+  const admitted = t.result === 'ADMITTED';
+  const verdict = admitted ? `Admit ${t.quantity}`
+    : t.result === 'ALREADY_USED' ? 'Already used' : 'Not valid: booking cancelled';
   return (
-    <div className={`check-result ${valid ? 'check-result-valid' : 'check-result-void'}`} role="status">
-      <p className="check-verdict">{valid ? `Valid: admit ${t.quantity}` : 'Not valid: booking cancelled'}</p>
+    <div className={`check-result ${admitted ? 'check-result-valid' : 'check-result-void'}`} role="status">
+      <p className="check-verdict">{verdict}</p>
+      {admitted && <p>Ticket checked in and marked as used at {formatTime(t.checkedInAt)}. It cannot be used again.</p>}
+      {t.result === 'ALREADY_USED' && (
+        <p>This ticket was already used at {formatDateTime(t.checkedInAt)}. Do not admit on it again.</p>
+      )}
       <dl className="check-facts">
         <div><dt>Attendee</dt><dd>{t.attendeeName}</dd></div>
         <div><dt>Seats</dt><dd>{seats(t.quantity)}</dd></div>
@@ -39,7 +45,7 @@ function Verdict({ result }) {
         <div><dt>Event</dt><dd><Link to={`/events/${t.eventId}`}>{t.eventName}</Link></dd></div>
         <div><dt>Starts</dt><dd>{formatEventDate(t.startsAt)}</dd></div>
       </dl>
-      {!valid && <p>The attendee cancelled this booking, so these seats were released. Do not admit on this ticket.</p>}
+      {t.result === 'CANCELLED' && <p>The attendee cancelled this booking, so these seats were released. Do not admit on this ticket.</p>}
     </div>
   );
 }
@@ -65,7 +71,7 @@ export default function CheckTicketsPage() {
     setBusy(true);
     let next;
     try {
-      const ticket = await api.checkTicket(raw);
+      const ticket = await api.checkInTicket(raw);
       next = { kind: 'ticket', ticket, code: raw, at: new Date().toISOString() };
     } catch (err) {
       next = {
@@ -91,7 +97,10 @@ export default function CheckTicketsPage() {
       <header className="page-head">
         <div>
           <h1 id="check-title" className="display">Check tickets</h1>
-          <p className="muted">Check the entry code on an attendee&rsquo;s ticket at the door. Only codes for your own events are recognised.</p>
+          <p className="muted">
+            Enter the code on an attendee&rsquo;s ticket at the door. A valid ticket is checked in and marked as used, so it
+            cannot get anyone in a second time. Only codes for your own events are recognised.
+          </p>
         </div>
         <Link className="btn btn-secondary" to="/organiser">My events</Link>
       </header>
@@ -112,7 +121,7 @@ export default function CheckTicketsPage() {
             {inputError && <p id="check-code-error" className="field-error">{inputError}</p>}
           </div>
           <button type="submit" className="btn btn-primary btn-block" disabled={busy} aria-busy={busy || undefined}>
-            {busy ? 'Checking...' : 'Check ticket'}
+            {busy ? 'Checking...' : 'Check in ticket'}
           </button>
         </form>
 
@@ -120,7 +129,7 @@ export default function CheckTicketsPage() {
           {result ? <Verdict result={result} /> : (
             <div className="check-result check-result-idle">
               <p className="check-verdict">Ready</p>
-              <p className="muted">The result appears here: who the ticket is for, how many people it admits, and whether it is still valid.</p>
+              <p className="muted">The result appears here: who the ticket is for, how many people to admit, or why not to.</p>
             </div>
           )}
         </div>
@@ -135,8 +144,9 @@ export default function CheckTicketsPage() {
               <li key={`${r.at}-${r.code}`}>
                 <span className="mono">{r.kind === 'ticket' ? r.ticket.bookingRef : r.code}</span>
                 <span>{r.kind === 'ticket' ? `${r.ticket.attendeeName}, ${seats(r.ticket.quantity)}` : 'Not recognised'}</span>
-                <span className={`check-tag ${r.kind !== 'ticket' ? 'is-unknown' : r.ticket.status === 'CONFIRMED' ? 'is-valid' : 'is-void'}`}>
-                  {r.kind !== 'ticket' ? 'Unknown' : r.ticket.status === 'CONFIRMED' ? 'Valid' : 'Cancelled'}
+                <span className={`check-tag ${r.kind !== 'ticket' ? 'is-unknown' : r.ticket.result === 'ADMITTED' ? 'is-valid' : 'is-void'}`}>
+                  {r.kind !== 'ticket' ? 'Unknown'
+                    : r.ticket.result === 'ADMITTED' ? 'Admitted' : r.ticket.result === 'ALREADY_USED' ? 'Already used' : 'Cancelled'}
                 </span>
                 <span className="muted small">{formatDateTime(r.at)}</span>
               </li>

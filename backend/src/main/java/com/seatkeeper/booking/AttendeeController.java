@@ -35,7 +35,7 @@ public class AttendeeController {
     }
 
     public record Attendee(long bookingId, String reference, String name, String email, int seats,
-                           java.time.Instant bookedAt) {
+                           java.time.Instant bookedAt, java.time.Instant checkedInAt) {
     }
 
     @GetMapping("/api/organiser/events/{eventId}/attendees")
@@ -49,11 +49,12 @@ public class AttendeeController {
     public ResponseEntity<byte[]> csv(@AuthenticationPrincipal AuthUser me, @PathVariable long eventId,
                                       @RequestParam(required = false) String q) {
         List<Attendee> rows = attendees(me, eventId, q);
-        StringBuilder out = new StringBuilder("reference,name,email,seats,booked_at_utc\r\n");
+        StringBuilder out = new StringBuilder("reference,name,email,seats,booked_at_utc,checked_in_at_utc\r\n");
         for (Attendee a : rows) {
             out.append(cell(a.reference())).append(',').append(cell(a.name())).append(',')
                .append(cell(a.email())).append(',').append(a.seats()).append(',')
-               .append(a.bookedAt()).append("\r\n");
+               .append(a.bookedAt()).append(',')
+               .append(a.checkedInAt() == null ? "" : a.checkedInAt().toString()).append("\r\n");
         }
         return ResponseEntity.ok()
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
@@ -69,7 +70,7 @@ public class AttendeeController {
             throw ApiException.notFound("EVENT_NOT_FOUND", "Event not found.");
         }
         StringBuilder sql = new StringBuilder("""
-                SELECT b.id, u.display_name, u.email, b.quantity, b.created_at
+                SELECT b.id, u.display_name, u.email, b.quantity, b.created_at, b.checked_in_at
                 FROM bookings b JOIN users u ON u.id = b.user_id
                 WHERE b.event_id = ? AND b.status = 'CONFIRMED'
                 """);
@@ -87,7 +88,8 @@ public class AttendeeController {
         sql.append(" ORDER BY b.created_at, b.id");
         return jdbc.query(sql.toString(), (rs, i) -> new Attendee(rs.getLong("id"),
                 String.format("SK-%06d", rs.getLong("id")), rs.getString("display_name"), rs.getString("email"),
-                rs.getInt("quantity"), Times.utc(rs.getObject("created_at", LocalDateTime.class))), args.toArray());
+                rs.getInt("quantity"), Times.utc(rs.getObject("created_at", LocalDateTime.class)),
+                Times.utc(rs.getObject("checked_in_at", LocalDateTime.class))), args.toArray());
     }
 
     /**

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
+import NotificationBell from './NotificationBell.jsx';
 import Wordmark from './Wordmark.jsx';
 import { homeFor } from './RoleChoice.jsx';
 
@@ -80,7 +81,10 @@ export default function Header() {
                   : <li><NavLink to="/bookings">My bookings</NavLink></li>}
               </ul>
             </nav>
-            <AccountMenu user={user} onLogout={onLogout} />
+            <div className="header-tools">
+              {user.role !== 'ORGANISER' && <NotificationBell />}
+              <AccountMenu user={user} onLogout={onLogout} />
+            </div>
           </>
         ) : (
           <nav aria-label="Account" className="main-nav">

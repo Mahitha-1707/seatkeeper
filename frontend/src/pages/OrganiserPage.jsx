@@ -3,16 +3,51 @@ import { Link } from 'react-router-dom';
 import * as api from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { messageFor } from '../errors.js';
-import { bookingRef, formatDateTime, formatEventDate, placeLabel, seats } from '../format.js';
+import { bookingClosed, bookingRef, formatDateTime, formatEventDate, placeLabel, seats } from '../format.js';
+import { serverNow } from '../clock.js';
+
+const startedAlready = (event) => Boolean(event.startsAt) && Date.parse(event.startsAt) <= serverNow();
 import { usePageTitle, usePolling } from '../hooks.js';
 import Notice from '../components/Notice.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import Poster, { CATEGORIES, categoryLabel } from '../components/Poster.jsx';
 
-const EMPTY = { name: '', capacity: '', startsAt: '', endsAt: '', venue: '', online: false, description: '', category: '', publish: false };
+const EMPTY = {
+  name: '', capacity: '', startsAt: '', endsAt: '', venue: '', online: false, description: '', category: '',
+  contactEmail: '', contactPhone: '', publish: false,
+};
 
-function CreateEventForm({ onCreated }) {
-  const [form, setForm] = useState(EMPTY);
+/** ISO instant to the value a datetime-local input expects, in the organiser's local time. */
+function toLocalInput(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formFrom(event) {
+  return {
+    name: event.name || '',
+    capacity: String(event.capacity ?? ''),
+    startsAt: toLocalInput(event.startsAt),
+    endsAt: toLocalInput(event.endsAt),
+    venue: event.venue || '',
+    online: Boolean(event.online),
+    description: event.description || '',
+    category: event.category || '',
+    contactEmail: event.contactEmail || '',
+    contactPhone: event.contactPhone || '',
+    publish: event.status === 'PUBLISHED',
+  };
+}
+
+/**
+ * Create a new event, or edit one (`event` given). Editing changes everything except capacity,
+ * which stays fixed so seats already sold can never exceed it; attendees who booked are notified.
+ */
+function EventForm({ event, onSaved, onCancel }) {
+  const editing = Boolean(event);
+  const [form, setForm] = useState(() => (editing ? formFrom(event) : EMPTY));
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -21,8 +56,14 @@ function CreateEventForm({ onCreated }) {
   const validate = () => {
     const next = {};
     if (!form.name.trim()) next.name = 'Enter an event name.';
-    if (!/^\d+$/.test(form.capacity.trim()) || Number(form.capacity) < 1 || Number(form.capacity) > 100000) {
+    if (!editing && (!/^\d+$/.test(form.capacity.trim()) || Number(form.capacity) < 1 || Number(form.capacity) > 100000)) {
       next.capacity = 'Enter a whole number from 1 to 100,000.';
+    }
+    if (form.contactEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(form.contactEmail.trim())) {
+      next.contactEmail = 'Enter a valid email address, or leave it empty.';
+    }
+    if (form.contactPhone.trim() && !/^\+?[0-9 ()-]{6,30}$/.test(form.contactPhone.trim())) {
+      next.contactPhone = 'Use digits, spaces, +, - or brackets (6 to 30 characters), or leave it empty.';
     }
     if (form.startsAt && Number.isNaN(Date.parse(form.startsAt))) next.startsAt = 'Enter a valid date and time.';
     if (form.endsAt) {
@@ -40,22 +81,29 @@ function CreateEventForm({ onCreated }) {
     setFormError(null);
     if (!validate()) return;
     setBusy(true);
+    const details = {
+      name: form.name.trim(),
+      // datetime-local is in the organiser's local time; send UTC.
+      startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : null,
+      endsAt: form.endsAt ? new Date(form.endsAt).toISOString() : null,
+      venue: form.venue.trim() || null,
+      online: form.online,
+      description: form.description.trim() || null,
+      category: form.category || null,
+      contactEmail: form.contactEmail.trim() || null,
+      contactPhone: form.contactPhone.trim() || null,
+    };
     try {
-      const created = await api.createEvent({
-        name: form.name.trim(),
-        capacity: Number(form.capacity),
-        // datetime-local is in the organiser's local time; send UTC.
-        startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : null,
-        endsAt: form.endsAt ? new Date(form.endsAt).toISOString() : null,
-        venue: form.venue.trim() || null,
-        online: form.online,
-        description: form.description.trim() || null,
-        category: form.category || null,
-        publish: form.publish,
-      });
-      setForm(EMPTY);
-      setErrors({});
-      onCreated(created);
+      if (editing) {
+        const saved = await api.updateEvent(event.id, details);
+        setErrors({});
+        onSaved(saved.event, saved.notified);
+      } else {
+        const created = await api.createEvent({ ...details, capacity: Number(form.capacity), publish: form.publish });
+        setForm(EMPTY);
+        setErrors({});
+        onSaved(created, 0);
+      }
     } catch (err) {
       setFormError(messageFor(err));
     } finally {
@@ -71,8 +119,12 @@ function CreateEventForm({ onCreated }) {
   return (
     <div className="create-layout">
     <form className="card form" onSubmit={onSubmit} noValidate aria-labelledby="create-title">
-      <h2 id="create-title">Create an event</h2>
-      <p className="muted small">Fields marked optional can be left empty. Everything else is required.</p>
+      <h2 id="create-title">{editing ? `Edit: ${event.name}` : 'Create an event'}</h2>
+      <p className="muted small">
+        {editing
+          ? 'Attendees with a confirmed booking are notified about changes to the name, time, place, description or contact.'
+          : 'Fields marked optional can be left empty. Everything else is required.'}
+      </p>
       {formError && <Notice kind="error">{formError}</Notice>}
       <div className="field">
         <label htmlFor="ev-name">Event name</label>
@@ -84,8 +136,10 @@ function CreateEventForm({ onCreated }) {
         <div className="field">
           <label htmlFor="ev-capacity">Seat capacity <span className="required">(fixed)</span></label>
           <input id="ev-capacity" type="number" inputMode="numeric" min="1" max="100000" step="1"
-                 value={form.capacity} onChange={set('capacity')} required {...err('capacity')} />
-          <p id="ev-capacity-hint" className="hint">Fixed after creation. It cannot be edited later.</p>
+                 value={form.capacity} onChange={set('capacity')} required readOnly={editing} {...err('capacity')} />
+          <p id="ev-capacity-hint" className="hint">
+            {editing ? 'Capacity cannot be changed after creation, so seats already sold always fit.' : 'Fixed after creation. It cannot be edited later.'}
+          </p>
           {errors.capacity && <p id="ev-capacity-error" className="field-error">{errors.capacity}</p>}
         </div>
         <div className="field">
@@ -124,21 +178,48 @@ function CreateEventForm({ onCreated }) {
         <textarea id="ev-description" maxLength={2000} value={form.description} onChange={set('description')} aria-describedby="ev-description-hint" />
         <p id="ev-description-hint" className="hint">What attendees should know or bring. Up to 2000 characters.</p>
       </div>
-      <label className="checkbox">
-        <input type="checkbox" checked={form.publish} onChange={set('publish')} /> Publish now
-      </label>
-      <p className="hint">Unpublished events are drafts: only you can see them until you publish.</p>
+      <fieldset className="fieldset">
+        <legend>Contact for questions <span className="optional">(optional)</span></legend>
+        <p className="hint">Shown on the event page and printed on tickets, so attendees can ask you about the event.</p>
+        <div className="field-row">
+          <div className="field">
+            <label htmlFor="ev-contactEmail">Email</label>
+            <input id="ev-contactEmail" type="email" maxLength={254} autoComplete="email" value={form.contactEmail}
+                   onChange={set('contactEmail')} {...err('contactEmail')} />
+            <p id="ev-contactEmail-hint" className="hint">For example: events@yourcollege.edu</p>
+            {errors.contactEmail && <p id="ev-contactEmail-error" className="field-error">{errors.contactEmail}</p>}
+          </div>
+          <div className="field">
+            <label htmlFor="ev-contactPhone">Phone</label>
+            <input id="ev-contactPhone" type="tel" maxLength={30} autoComplete="tel" value={form.contactPhone}
+                   onChange={set('contactPhone')} {...err('contactPhone')} />
+            <p id="ev-contactPhone-hint" className="hint">Include the country code, for example +91.</p>
+            {errors.contactPhone && <p id="ev-contactPhone-error" className="field-error">{errors.contactPhone}</p>}
+          </div>
+        </div>
+      </fieldset>
+      {!editing && (
+        <>
+          <label className="checkbox">
+            <input type="checkbox" checked={form.publish} onChange={set('publish')} /> Publish now
+          </label>
+          <p className="hint">Unpublished events are drafts: only you can see them until you publish.</p>
+        </>
+      )}
       <div className="actions">
         <button type="submit" className="btn btn-primary" disabled={busy}>
-          {busy ? 'Creating event...' : form.publish ? 'Create and publish' : 'Create draft'}
+          {editing
+            ? (busy ? 'Saving...' : 'Save changes')
+            : (busy ? 'Creating event...' : form.publish ? 'Create and publish' : 'Create draft')}
         </button>
+        {editing && <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Cancel</button>}
       </div>
     </form>
     <aside className="poster-preview" aria-label="Poster preview">
       <p className="eyebrow">Preview</p>
       <div className="event-card preview-card">
         <div className="event-card-art">
-          <Poster event={{ id: 'preview', category: form.category || null }} />
+          <Poster event={{ id: editing ? event.id : 'preview', category: form.category || null }} />
           {form.category && <span className="event-card-tag">{categoryLabel(form.category)}</span>}
         </div>
         <div className="event-card-body">
@@ -148,7 +229,9 @@ function CreateEventForm({ onCreated }) {
             <span>{placeLabel({ venue: form.venue.trim(), online: form.online })}</span>
           </p>
           <p className="event-card-seats">
-            {/^\d+$/.test(form.capacity.trim()) && Number(form.capacity) > 0
+            {editing
+              ? `${event.available} ${event.available === 1 ? 'seat' : 'seats'} available`
+              : /^\d+$/.test(form.capacity.trim()) && Number(form.capacity) > 0
               ? `${form.capacity.trim()} ${Number(form.capacity) === 1 ? 'seat' : 'seats'} available` : 'Seats available'}
           </p>
         </div>
@@ -230,6 +313,7 @@ function AttendeesPanel({ event, onClose }) {
                 <th scope="col">Email</th>
                 <th scope="col" className="num">Seats</th>
                 <th scope="col">Booked</th>
+                <th scope="col">Checked in</th>
               </tr>
             </thead>
             <tbody>
@@ -240,6 +324,7 @@ function AttendeesPanel({ event, onClose }) {
                   <td data-label="Email">{a.email}</td>
                   <td data-label="Seats" className="num">{a.seats}</td>
                   <td data-label="Booked">{formatDateTime(a.bookedAt)}</td>
+                  <td data-label="Checked in">{a.checkedInAt ? formatDateTime(a.checkedInAt) : <span className="muted">Not yet</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -258,6 +343,8 @@ export default function OrganiserPage() {
   const [notice, setNotice] = useState(null);
   const [publishing, setPublishing] = useState(null);
   const [attendeesFor, setAttendeesFor] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [toggling, setToggling] = useState(null);
 
   const refresh = useCallback(async () => {
     if (user?.role !== 'ORGANISER') return;
@@ -282,6 +369,30 @@ export default function OrganiserPage() {
     } finally {
       setPublishing(null);
     }
+  };
+
+  const toggleBooking = async (event, close) => {
+    setToggling(event.id);
+    try {
+      await (close ? api.closeBooking(event.id) : api.openBooking(event.id));
+      setNotice({
+        kind: 'success',
+        text: close
+          ? `Booking closed for ${event.name}. Nobody can hold or book new seats; existing bookings stay valid.`
+          : `Booking reopened for ${event.name}.${event.startsAt ? ' It still closes automatically when the event starts.' : ''}`,
+      });
+      refresh();
+    } catch (err) {
+      setNotice({ kind: 'error', text: messageFor(err) });
+    } finally {
+      setToggling(null);
+    }
+  };
+
+  const startEdit = (event) => {
+    setAttendeesFor(null);
+    setEditing(event);
+    setTimeout(() => document.getElementById('create-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   };
 
   if (user.role !== 'ORGANISER') {
@@ -346,7 +457,10 @@ export default function OrganiserPage() {
                         </div>
                       </div>
                     </td>
-                    <td data-label="Status"><StatusBadge status={event.status} /></td>
+                    <td data-label="Status">
+                      <StatusBadge status={event.status} />
+                      {event.status === 'PUBLISHED' && bookingClosed(event) && <><br /><span className="muted small">Booking closed</span></>}
+                    </td>
                     <td data-label="Capacity" className="num">{event.capacity}</td>
                     <td data-label="Booked" className="num">{booked}</td>
                     <td data-label="On hold" className="num">{held}</td>
@@ -363,6 +477,16 @@ export default function OrganiserPage() {
                         <button type="button" className="btn btn-secondary btn-small" onClick={() => setAttendeesFor(event)}>
                           Attendees<span className="visually-hidden"> for {event.name}</span>
                         </button>
+                        <button type="button" className="btn btn-secondary btn-small" onClick={() => startEdit(event)}>
+                          Edit<span className="visually-hidden"> {event.name}</span>
+                        </button>
+                        {event.status === 'PUBLISHED' && !startedAlready(event) && (
+                          <button type="button" className="btn btn-secondary btn-small" disabled={toggling === event.id}
+                                  onClick={() => toggleBooking(event, !event.bookingClosedAt)}>
+                            {toggling === event.id ? 'Saving...' : event.bookingClosedAt ? 'Reopen booking' : 'Close booking'}
+                            <span className="visually-hidden"> for {event.name}</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -377,11 +501,23 @@ export default function OrganiserPage() {
       {attendeesFor && <AttendeesPanel key={attendeesFor.id} event={attendeesFor} onClose={() => setAttendeesFor(null)} />}
 
       <div className="section">
-        <CreateEventForm onCreated={(e) => {
-          setNotice({ kind: 'success', eventId: e.id, text: e.status === 'PUBLISHED' ? `Event created and published: ${e.name}. It is now listed in Explore events.` : `Draft created: ${e.name}. Publish it when it is ready.` });
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-          refresh();
-        }} />
+        {editing ? (
+          <EventForm key={`edit-${editing.id}`} event={editing} onCancel={() => setEditing(null)} onSaved={(e, notified) => {
+            setEditing(null);
+            setNotice({
+              kind: 'success', eventId: e.id,
+              text: `Saved changes to ${e.name}.${notified > 0 ? ` ${notified} ${notified === 1 ? 'attendee was' : 'attendees were'} notified.` : ''}`,
+            });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            refresh();
+          }} />
+        ) : (
+          <EventForm key="create" onSaved={(e) => {
+            setNotice({ kind: 'success', eventId: e.id, text: e.status === 'PUBLISHED' ? `Event created and published: ${e.name}. It is now listed in Explore events.` : `Draft created: ${e.name}. Publish it when it is ready.` });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            refresh();
+          }} />
+        )}
       </div>
     </section>
   );

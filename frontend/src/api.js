@@ -191,10 +191,41 @@ export async function publishEvent(id) {
   return (await request('POST', `/events/${id}/publish`)).data;
 }
 
+/** Organisers: replace an event's editable details (not capacity). Resolves to { event, notified }. */
+export async function updateEvent(id, details) {
+  return (await request('PUT', `/events/${id}`, { body: details })).data;
+}
+
+export async function closeBooking(id) {
+  return (await request('POST', `/events/${id}/booking/close`)).data;
+}
+
+export async function openBooking(id) {
+  return (await request('POST', `/events/${id}/booking/open`)).data;
+}
+
+// ---------------------------------------------------------------- notifications (attendees)
+
+export async function notifications() {
+  return (await request('GET', '/me/notifications')).data;
+}
+
+export async function readAllNotifications() {
+  return (await request('POST', '/me/notifications/read')).data;
+}
+
+function codeTail(code) {
+  return code.trim().split(':').pop().replace(/[^0-9a-z]/gi, '');
+}
+
 /** Organisers: look up a ticket's entry code (as printed, or the QR text) for one of their events. */
 export async function checkTicket(code) {
-  const tail = code.trim().split(':').pop().replace(/[^0-9a-z]/gi, '');
-  return (await request('GET', `/organiser/tickets/${encodeURIComponent(tail)}`)).data;
+  return (await request('GET', `/organiser/tickets/${encodeURIComponent(codeTail(code))}`)).data;
+}
+
+/** Organisers: admit a ticket at the door. result is ADMITTED, ALREADY_USED or CANCELLED. */
+export async function checkInTicket(code) {
+  return (await request('POST', `/organiser/tickets/${encodeURIComponent(codeTail(code))}/check-in`)).data;
 }
 
 export async function organiserEvents() {

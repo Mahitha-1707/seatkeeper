@@ -73,7 +73,8 @@ class AttendeeExportIT extends IntegrationTestBase {
         assertThat(csv.header("Content-Type")).startsWith("text/csv");
         assertThat(csv.header("Content-Disposition")).contains("attachment").contains("event-" + eventId);
         String[] lines = csv.raw().split("\r\n");
-        assertThat(lines[0]).isEqualTo("reference,name,email,seats,booked_at_utc");
+        assertThat(lines[0]).isEqualTo("reference,name,email,seats,booked_at_utc,checked_in_at_utc");
+        assertThat(lines[1]).endsWith(","); // not checked in yet: empty last column
         assertThat(lines).hasSize(3);
         assertThat(csv.raw()).contains("\"'=HYPERLINK(\"\"http://x\"\")\"");
         assertThat(csv.raw()).contains("\"Plain, Name\"");

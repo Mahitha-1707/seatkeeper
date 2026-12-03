@@ -287,9 +287,13 @@ public final class TicketPdf {
             "This ticket is valid while booking " + t.bookingRef() + " is confirmed. If you cancel the booking in"
                     + " My bookings, this ticket stops working.",
             "All times are shown in the " + zone.getId() + " time zone (" + zoneLabel + ").",
+            contactLine(t),
             "Issued to " + t.attendeeName() + " (" + t.attendeeEmail() + ") on " + stamp(issuedAt, zone) + ".",
         };
         for (String line : lines) {
+            if (line == null) {
+                continue;
+            }
             fill(MARIGOLD);
             cs.addRect(M, y + 2.5f, 5, 5);
             cs.fill();
@@ -342,6 +346,17 @@ public final class TicketPdf {
             return "Online";
         }
         return t.venue() == null ? "Venue to be announced" : t.venue();
+    }
+
+    /** The organiser's contact for questions, when they gave one; null leaves the line out. */
+    private static String contactLine(TicketService.TicketData t) {
+        if (t.contactEmail() == null && t.contactPhone() == null) {
+            return null;
+        }
+        String how = t.contactEmail() != null && t.contactPhone() != null
+                ? t.contactEmail() + " or " + t.contactPhone()
+                : t.contactEmail() != null ? t.contactEmail() : t.contactPhone();
+        return "Questions about the event? Contact the organiser: " + how + ".";
     }
 
     private static String admits(int quantity) {
